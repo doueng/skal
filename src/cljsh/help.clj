@@ -37,7 +37,8 @@
   lines; out of Clojure strings, lines or JSON.
   Enter in an open form indents; Enter on a blank line closes the forms and runs.
   Tab after : offers the keys of the value flowing in. *1 *2 *3 *e as in a REPL.
-  A | :key stage gets a field or a column: ls | :name. (form) & is a Clojure job.
+  A | :key stage gets a field or a column: ls | :name, and ls | :name :size keeps
+  those columns, as select does. (form) & is a Clojure job.
   .. and ... climb folders; prevd, nextd, z; !! and !$ as in fish.
 
   help commands   every command and function, with its doc

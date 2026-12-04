@@ -128,6 +128,13 @@ edit.clj 14906</code></pre>
 <pre class=out><code>api.clj
 builtins.clj
 complete.clj</code></pre>
+<p>Two or more keywords keep those columns, in that order, as <code>select</code> does. A table of maps comes out:</p>
+<pre><code>ls src/cljsh | :name :size | (take 3)</code></pre>
+<pre class=out><code>#  name              size
+─  ────────────  ────────
+0  api.clj        4.7 KiB
+1  builtins.clj  19.7 KiB
+2  complete.clj  13.4 KiB</code></pre>
 <p class=so><b>So:</b> lines starting with a bracket are Clojure; anything else is a command, and a (form) stage receives the data last.</p>
 </section>
 

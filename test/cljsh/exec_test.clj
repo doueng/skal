@@ -104,3 +104,23 @@
   (is (= [0 [[1 2]]] (run "(list {:n 1} {:n 2}) | :n | (vec)")))
   (is (= [0 [2]] (run "(list {:n 1} {:n 2}) | second | :n")))
   (is (= [0 [3]] (run "{:a 3} | :a"))))
+
+(deftest keyword-stage-projects-several
+  (testing "two or more keywords keep those columns, in their order"
+    (is (= [0 [[{:n 1 :s 10} {:n 2 :s 20}]]]
+           (run "[{:n 1 :s 10 :x 0} {:n 2 :s 20 :x 0}] | :n :s | (vec)")))
+    (is (= [[[:s :n]]] (second (run "[{:n 1 :s 10 :x 0}] | :s :n | (map keys) | (map vec) | (vec)")))))
+  (testing "one map, dotted paths, empty input"
+    (is (= [0 [{:a 1 :b 2}]] (run "{:a 1 :b 2 :c 3} | :a :b")))
+    (is (= [0 [[{:n 1 :m.s 5}]]] (run "[{:n 1 :m {:s 5}}] | :n :m.s | (vec)")))
+    (is (= [0 [[]]] (run "[] | :a :b | (vec)"))))
+  (testing "ls | where :size > 100B | :name :size"
+    (spit (str @st/cwd "/big.txt") (apply str (repeat 200 "x")))
+    (spit (str @st/cwd "/small.txt") "x")
+    (is (= [0 [[{:name "big.txt" :size 200}]]]
+           (run "ls | where :size > 100B | :name :size | (map #(update % :size long)) | (vec)")))))
+
+(deftest keyword-stage-rejects-non-keywords
+  (let [exit #(try (run %) nil (catch clojure.lang.ExceptionInfo e (:exit (ex-data e))))]
+    (is (= 2 (exit "{:a 1} | :a b")))
+    (is (= 2 (exit "[1 2] | :a :b")))))

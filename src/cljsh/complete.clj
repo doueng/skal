@@ -176,7 +176,9 @@
         (row-preserving head) in-schema
         (get command-keys head) (get command-keys head)
         (cmd-schema-meta head) (cmd-schema-meta head)
-        (and (nil? form-head) w1 (str/starts-with? w1 ":")) nil
+        (and (nil? form-head) w1 (str/starts-with? w1 ":"))
+        ;; :name :size keeps those columns; one keyword takes a column's values.
+        (let [ks (extract-kws ws)] (when (and w2 (= (count ks) (count ws))) ks))
         :else nil))))
 
 (defn top-level-pipes

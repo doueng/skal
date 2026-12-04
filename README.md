@@ -30,7 +30,9 @@ Needs Linux and [babashka](https://github.com/babashka/babashka#installation)
     max     31265
 
 A line starting with `(` is Clojure; anything else is a command, and a
-`(form)` stage gets the data flowing in as its last argument.
+`(form)` stage gets the data flowing in as its last argument. A bare keyword
+is a stage too: `ls | :name` gives the names, and `ls | :name :size` keeps
+those two columns, like `select :name :size`.
 
 ## Learn more
 

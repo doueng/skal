@@ -501,6 +501,16 @@
               sink {:sink sink}
               :else nil)))))
 
+(def ^:private kw-word #":[\w.*+!?<>=-]+")
+
+(defn- select-stage
+  "ks of the map in, or of each map in a seq of them."
+  [select ks in]
+  (if (or (map? in) (nil? in) (and (sequential? in) (or (empty? in) (map? (first in)))))
+    (apply select (conj ks in))
+    (throw (ex-info (str (str/join " " ks) ": needs a map or a table of maps, got " (pr-str (if (sequential? in) (first in) in)))
+                    {:exit 2}))))
+
 (defn- classify-stage
   "Expands a :cmd stage and decides how it runs. prev is the plan of the
   stage before, or nil."
@@ -521,13 +531,24 @@
             redirs (into (vec extra-redirs) (:redirs stage))]
         (if (empty? argv)
           (do (swap! st/env merge assigns) {:run :noop})
-          (if-let [k (when (re-matches #":[\w.*+!?<>=-]+" (first argv)) (keyword (subs (first argv) 1)))]
+          (if-let [k (when (re-matches kw-word (first argv)) (keyword (subs (first argv) 1)))]
             ;; ls | :name or ls | :a.b: a keyword is a stage too, nushell's get:
-            ;; the field of a map, or the column of a seq of maps.
-            (let [getter ((requiring-resolve 'cljsh.std/key-getter) k)]
-              {:run :clj :redirs redirs
-               :f (fn [cell] (let [in (take-input! cell)]
-                               (if (and (sequential? in) (map? (first in))) (map getter in) (getter in))))})
+            ;; the field of a map, or the column of a seq of maps. Two or more,
+            ;; ls | :name :size, keep those keys of each row, in that order, as
+            ;; select does.
+            (if (next argv)
+              (let [ks (mapv (fn [w] (if (re-matches kw-word w)
+                                       (keyword (subs w 1))
+                                       (throw (ex-info (str (first argv) ": " w " is not a keyword; a keyword stage takes keywords only, as in ls | :name :size")
+                                                       {:cmd (first argv) :exit 2}))))
+                             argv)
+                    select (requiring-resolve 'cljsh.std/select)]
+                {:run :clj :redirs redirs
+                 :f (fn [cell] (select-stage select ks (take-input! cell)))})
+              (let [getter ((requiring-resolve 'cljsh.std/key-getter) k)]
+                {:run :clj :redirs redirs
+                 :f (fn [cell] (let [in (take-input! cell)]
+                                 (if (and (sequential? in) (map? (first in))) (map getter in) (getter in))))}))
            (let [r (resolve-command (first argv) (or (contains? #{:clj :shell} (:run prev))
                                                      (boolean (:flat-out prev))))]
              (case (:kind r)

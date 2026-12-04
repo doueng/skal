@@ -95,6 +95,8 @@
     (is (= [:file :size] (complete/input-keys "ls | select :name :size | rename :name :file | where :" 54)))
     (is (= [:file :size :kb] (complete/input-keys "ls | select :name :size | rename :name :file | insert :kb #(quot (:size %) 1024) | where :" 90)))
     (is (= [:size] (complete/input-keys "ls | select :name :size | reject :name | where :" 48)))
+    (is (= [:size :name] (complete/input-keys "ls | :size :name | where :" 26)))
+    (is (nil? (complete/input-keys "ls | :name | where :" 20)))
     (is (= [:value :count] (complete/input-keys "ls | count-by :type | sort-desc :" 33)))
     (let [d (str (fs/create-temp-dir))]
       (try
