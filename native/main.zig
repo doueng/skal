@@ -4,6 +4,7 @@
 //! time (--dump-image) and exposes direct Zig natives in `cljsh.native` for
 //! /proc process inspection, terminal size ioctl, and embedded keymap.edn.
 const std = @import("std");
+const sys = @import("sys.zig");
 const posix = std.posix;
 const fbb = @import("fastbb");
 const embedded = @import("embedded");
@@ -32,8 +33,8 @@ fn termSizeF(args: []Value) E!Value {
 }
 
 fn readProcFile(path: []const u8, buf: []u8) ?[]const u8 {
-    const fd = posix.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0) catch return null;
-    defer posix.close(fd);
+    const fd = sys.open(path, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0) catch return null;
+    defer sys.close(fd);
     var total: usize = 0;
     while (total < buf.len) {
         const n = posix.read(fd, buf[total..]) catch return null;
@@ -191,11 +192,11 @@ fn cljshMain(args: []const [:0]const u8) anyerror!void {
     _ = try api.eval.call(f, vals);
 }
 
-pub fn main() !void {
+pub fn main(init: std.process.Init.Minimal) !void {
     fbb.embed = .{
         .init = cljshInit,
         .main = cljshMain,
         .libs = &cljsh_libs,
     };
-    return fbb.main();
+    return fbb.main(init);
 }
