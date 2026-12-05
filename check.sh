@@ -120,6 +120,11 @@ echo '== value-aware completion'
 python3 -I bench/pty.py script '\u00a0  ' test/session/complete.json -- bb -cp src -m cljsh.main >/dev/null
 echo 'completion ok'
 
+echo '== autosuggestion stays on the input line'
+# A history line ending in a newline, a duplicate and a multi-line form: typing,
+# deleting and Ctrl+C never move the prompt or leave lines (test/vt.py reads the screen).
+python3 -I test/suggestion_session.py
+
 # cljsh in a pane of a throwaway Rex server (builds Rex through Guix once).
 if [ -n "${REX:-}" ]; then
   echo '== Rex pane'

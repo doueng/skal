@@ -46,7 +46,7 @@
   (vec (for [l (str/split-lines text)
              :let [[_ line] (re-matches #"(?s)\d+:(.*)" l)]
              :when line]
-         (unescape line))))
+         (str/trimr (unescape line)))))
 
 ;; ------------------------------------------------------------ SQLite + FTS5 (optional via FFI)
 
@@ -195,7 +195,8 @@
 (defn add!
   "Records a line that ran, in memory and in the flat history file."
   [line]
-  (let [hist (lines)]
+  (let [line (str/trimr line)
+        hist (lines)]
     (when (keep? line (peek hist))
       (swap! entries conj line)
       (try (let [f (java.io.File. ^String (file))]
@@ -208,7 +209,8 @@
   into both the flat history file and the SQLite+FTS5 database when available."
   ([line] (record! line {}))
   ([line {:keys [cwd exit duration-ms started-at]}]
-   (let [hist (lines)
+   (let [line (str/trimr line)
+         hist (lines)
          ts (or started-at (System/currentTimeMillis))]
      (when (keep? line (peek hist))
        (add! line)

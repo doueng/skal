@@ -102,7 +102,7 @@
   or nil: the autosuggestion."
   [buf hist]
   (when-not (str/blank? buf)
-    (some (fn [l] (when (and (str/starts-with? l buf) (> (count l) (count buf))) (subs l (count buf))))
+    (some (fn [l] (when (and (str/starts-with? l buf) (not (str/blank? (subs l (min (count l) (count buf)))))) (subs l (count buf))))
           (rseq (vec hist)))))
 
 (defn- common-prefix [xs]
@@ -122,6 +122,9 @@
         (assoc (set-text es nb (+ start (count v)))
                :comp (assoc comp :idx i :end (+ start (count v)) :shown nb)))
       (let [{:keys [start candidates]} ((:complete ctx) buf cur)
+            ;; One entry per value: the same name from two sources is noise.
+            candidates (let [seen (volatile! #{})]
+                         (filterv (fn [c] (when-not (@seen (:value c)) (vswap! seen conj (:value c)))) candidates))
             word (subs buf start cur)]
         (case (count candidates)
           0 es

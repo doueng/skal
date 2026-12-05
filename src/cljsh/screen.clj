@@ -58,6 +58,14 @@
   [buf a b]
   (width/display-width (shown-text (subs buf a b))))
 
+(defn- one-row
+  "What of a suggestion draws after the buffer: its first line with controls
+  as ^X, and … when more lines follow. Drawn raw, a newline in it moved the
+  cursor a row that the redraw did not count, so each key left a line."
+  [s]
+  (let [[l more] (str/split s #"\n" 2)]
+    (not-empty (str (shown-text (str/trimr l)) (when (not (str/blank? more)) "…")))))
+
 (defn- rows-of
   "Rows w columns take on a terminal width columns wide."
   [w width]
@@ -72,6 +80,7 @@
   [{:keys [prompt cont buf cur spans suggestion below width prev-row] :or {cont "" spans [] prev-row 0}}]
   (let [width (max 1 width)
         buf (str buf)
+        suggestion (some-> suggestion one-row)
         styles (style-of buf spans)
         starts (loop [i 0 acc [0]] (let [j (str/index-of buf "\n" i)] (if j (recur (inc j) (conj acc (inc j))) acc)))
         ends (conj (mapv dec (rest starts)) (count buf))
