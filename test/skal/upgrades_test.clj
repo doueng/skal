@@ -202,15 +202,15 @@
           fd (ipc/encode-memfd payload)]
       (is (integer? fd))
       (is (= payload (ipc/read-fd fd))))
-    ;; End-to-end zero-copy IPC across a child fastbb process via SKAL_DATA_FD & SKAL_OUT_FD
-    (let [fbb (or (System/getenv "FASTBB_BIN")
+    ;; End-to-end zero-copy IPC across a child snabb process via SKAL_DATA_FD & SKAL_OUT_FD
+    (let [snabb (or (System/getenv "SNABB_BIN")
                   (let [bb-path (some-> (fs/which "bb") str)]
-                    (when (and bb-path (find-ns 'fastbb.flat)) bb-path)))]
-      (when (and fbb (fs/exists? fbb))
-        (let [cmd (str "[{:x 10} {:x 20} {:x 30}] | " fbb
-                       " -e '(let [in (fastbb.flat/read-fd (parse-long (System/getenv \"SKAL_DATA_FD\")))] (fastbb.flat/write-fd (parse-long (System/getenv \"SKAL_OUT_FD\")) (mapv #(update % :x inc) in)) nil)'"
+                    (when (and bb-path (find-ns 'snabb.flat)) bb-path)))]
+      (when (and snabb (fs/exists? snabb))
+        (let [cmd (str "[{:x 10} {:x 20} {:x 30}] | " snabb
+                       " -e '(let [in (snabb.flat/read-fd (parse-long (System/getenv \"SKAL_DATA_FD\")))] (snabb.flat/write-fd (parse-long (System/getenv \"SKAL_OUT_FD\")) (mapv #(update % :x inc) in)) nil)'"
                        " | sum :x")]
           (is (= 63 (run-val cmd))))
         ;; Large stdout (>64 KB) from a flat-capable child that ignores SKAL_OUT_FD must not deadlock
-        (let [big-cmd (str fbb " -e '(dotimes [i 3000] (println (str \"line-\" i \"-\" (apply str (repeat 30 \"x\")))))' | count")]
+        (let [big-cmd (str snabb " -e '(dotimes [i 3000] (println (str \"line-\" i \"-\" (apply str (repeat 30 \"x\")))))' | count")]
           (is (= 3000 (run-val big-cmd))))))))

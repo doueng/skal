@@ -32,11 +32,11 @@
        long? (assoc :user (.getName (.owner a)) :group (.getName (.group a)))
        (= type :link) (assoc :target (str (Files/readSymbolicLink p)))))))
 
-(defonce ^:private fastbb-dir-stat
-  (delay (when (find-ns 'fastbb.parallel) (resolve 'fastbb.parallel/dir-stat))))
+(defonce ^:private snabb-dir-stat
+  (delay (when (find-ns 'snabb.parallel) (resolve 'snabb.parallel/dir-stat))))
 
-(defonce ^:private fastbb-du
-  (delay (when (find-ns 'fastbb.parallel) (resolve 'fastbb.parallel/du))))
+(defonce ^:private snabb-du
+  (delay (when (find-ns 'snabb.parallel) (resolve 'snabb.parallel/du))))
 
 (defonce ^:private uid-names
   (delay (into {} (for [l (str/split-lines (try (pslurp "/etc/passwd") (catch Exception _ "")))
@@ -51,8 +51,8 @@
                     [(parse-long gid) n]))))
 
 (defn- parallel-ls-entries [abs prefix all? long?]
-  ;; fastbb.parallel/dir-stat already returns entries sorted by :name.
-  (let [raw (@fastbb-dir-stat abs (boolean all?))
+  ;; snabb.parallel/dir-stat already returns entries sorted by :name.
+  (let [raw (@snabb-dir-stat abs (boolean all?))
         u-map (when long? @uid-names)
         g-map (when long? @gid-names)]
     (map (fn [m]
@@ -84,7 +84,7 @@
                 (cond
                   (.isDirectory f)
                   (let [prefix (when (next paths) (str p "/"))]
-                    (if @fastbb-dir-stat
+                    (if @snabb-dir-stat
                       (parallel-ls-entries abs prefix all? long?)
                       (let [names (sort (cond->> (seq (.list f)) (not all?) (remove #(str/starts-with? % "."))))
                             info (fn [n] (try (file-info (.toPath (File. f ^String n)) (str prefix n) long?)
@@ -222,9 +222,9 @@
 
 (defn- tree-size
   "walk-size of f, with f's own entries walked on several threads.
-  Uses fastbb.parallel/du native multi-core walk when running on fastbb."
+  Uses snabb.parallel/du native multi-core walk when running on snabb."
   [^File f]
-  (if-let [native-du @fastbb-du]
+  (if-let [native-du @snabb-du]
     (native-du (str f))
     (if (and (.isDirectory f) (not (Files/isSymbolicLink (.toPath f))))
       (reduce (fn [[s n] [s2 n2]] [(+ s s2) (+ n n2)])

@@ -4,7 +4,7 @@
   (skal.screen) with colours, the history autosuggestion, a completion menu
   and Ctrl+R search. handle is the editor as a function from a state and a
   key to the next state; read-line! is the loop around it. It runs the same
-  on bb and fastbb, since it needs nothing but libc and System/in."
+  on bb and snabb, since it needs nothing but libc and System/in."
   (:require [clojure.string :as str]
             [skal.screen :as screen]
             [skal.term :as term]))

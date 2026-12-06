@@ -1,33 +1,33 @@
 const std = @import("std");
 
 /// Builds skal as a single static native aarch64 binary (`build/skal`) by
-/// embedding fastbb's runtime (`../fastbb/runtime/main.zig`), adding direct
+/// embedding snabb's runtime (`../snabb/runtime/main.zig`), adding direct
 /// Zig natives (`skal.native`), embedding every `src/skal/*.clj` namespace,
 /// and appending a pre-booted core image so startup takes ~1 ms.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{ .default_target = .{ .abi = .musl, .cpu_model = .native } });
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .ReleaseSafe });
     const home = b.graph.environ_map.get("HOME") orelse "/";
-    const fastbb_dir = b.option([]const u8, "fastbb", "path to fastbb repo") orelse "../fastbb";
+    const snabb_dir = b.option([]const u8, "snabb", "path to snabb repo") orelse "../snabb";
     const pcre2_dir = b.option([]const u8, "pcre2", "unpacked pcre2 source directory") orelse
-        b.pathJoin(&.{ home, ".cache/fastbb/src/pcre2-10.47" });
+        b.pathJoin(&.{ home, ".cache/snabb/src/pcre2-10.47" });
     const sqlite_dir = b.option([]const u8, "sqlite", "unpacked sqlite-autoconf source directory") orelse
-        b.pathJoin(&.{ home, ".cache/fastbb/src/sqlite-autoconf-3530400" });
+        b.pathJoin(&.{ home, ".cache/snabb/src/sqlite-autoconf-3530400" });
     const zlib_dir = b.option([]const u8, "zlib", "unpacked zlib source directory") orelse
-        b.pathJoin(&.{ home, ".cache/fastbb/src/zlib-1.3.1" });
+        b.pathJoin(&.{ home, ".cache/snabb/src/zlib-1.3.1" });
     const strip = b.option(bool, "strip", "strip debug info (default false)");
 
-    const fastbb_mod = b.createModule(.{
-        .root_source_file = .{ .cwd_relative = b.pathJoin(&.{ fastbb_dir, "runtime/main.zig" }) },
+    const snabb_mod = b.createModule(.{
+        .root_source_file = .{ .cwd_relative = b.pathJoin(&.{ snabb_dir, "runtime/main.zig" }) },
         .target = target,
         .optimize = optimize,
         .link_libc = true,
         .stack_protector = false,
         .strip = strip,
     });
-    addPcre2(b, fastbb_mod, pcre2_dir);
-    addSqlite(b, fastbb_mod, sqlite_dir);
-    addZlib(b, fastbb_mod, zlib_dir);
+    addPcre2(b, snabb_mod, pcre2_dir);
+    addSqlite(b, snabb_mod, sqlite_dir);
+    addZlib(b, snabb_mod, zlib_dir);
 
     // Expose src/skal as an import root for @embedFile in native/main.zig.
     const skal_src_mod = b.createModule(.{
@@ -44,7 +44,7 @@ pub fn build(b: *std.Build) void {
         .stack_protector = false,
         .strip = strip,
         .imports = &.{
-            .{ .name = "fastbb", .module = fastbb_mod },
+            .{ .name = "snabb", .module = snabb_mod },
             .{ .name = "embedded", .module = skal_src_mod },
         },
     });
@@ -97,11 +97,11 @@ fn addSqlite(b: *std.Build, mod: *std.Build.Module, dir: []const u8) void {
     mod.addCSourceFile(.{ .file = .{ .cwd_relative = b.pathJoin(&.{ dir, "sqlite3.c" }) }, .flags = &flags });
 }
 
-/// zlib's compressor and decompressor, as fastbb's build.zig has them.
+/// zlib's compressor and decompressor, as snabb's build.zig has them.
 const zlib_sources = [_][]const u8{ "adler32.c", "crc32.c", "deflate.c", "trees.c", "zutil.c", "inflate.c", "inftrees.c", "inffast.c" };
 
-/// Zig 0.17 has no @cImport: fastbb's runtime imports the C headers it
-/// calls as modules, zlib_c and pcre2_c, translated here as fastbb's own
+/// Zig 0.17 has no @cImport: snabb's runtime imports the C headers it
+/// calls as modules, zlib_c and pcre2_c, translated here as snabb's own
 /// build.zig does.
 fn translateC(b: *std.Build, mod: *std.Build.Module, header: std.Build.LazyPath, include: []const std.Build.LazyPath, macros: []const [2][]const u8) *std.Build.Module {
     const tc = b.addTranslateC(.{

@@ -14,7 +14,7 @@
    :limit 272.46823,
    :ok false,
    :gap
-   "ls stats 47000 files: bb's pmap uses several cores, fastbb's fibers one, and each interop call costs about 1 us"}
+   "ls stats 47000 files: bb's pmap uses several cores, snabb's fibers one, and each interop call costs about 1 us"}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
  :program-pipe
  {:skal 109.05614800000001, :fish 120.71985600000002, :nu 104.485596},

@@ -3,7 +3,7 @@
   (skal.edit), Ctrl+R, autosuggestions and the history built-in.
 
   Keeps JLine's flat file format (millis:line) for compatibility and fast
-  startup, and when SQLite (statically linked in fastbb) is available via
+  startup, and when SQLite (statically linked in snabb) is available via
   babashka.ffi, also maintains a rich SQLite+FTS5 database at <history>.db
   recording {cmd, cwd, exit, duration_ms, started_at} for structured
   `history` tables and cwd-boosted fuzzy/FTS5 Ctrl+R search."

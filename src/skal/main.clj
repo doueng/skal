@@ -106,7 +106,7 @@
 
 (defn -main [& args]
   ;; Refresh env and cwd from the live OS process (essential when skal
-  ;; namespaces were baked into a static fastbb core image).
+  ;; namespaces were baked into a static snabb core image).
   (reset! st/env (into (sorted-map) (System/getenv)))
   (reset! st/cwd (System/getProperty "user.dir"))
   (when (seq args) (setup-user-ns!))

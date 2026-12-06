@@ -341,21 +341,21 @@
 
 (deftest flat-ipc-vs-stdout-race-free
   (when (ipc/flat-available?)
-    (let [fbb (or (System/getenv "FASTBB_BIN")
+    (let [snabb (or (System/getenv "SNABB_BIN")
                   (let [bb-path (some-> (fs/which "bb") str)]
-                    (when (and bb-path (find-ns 'fastbb.flat)) bb-path)))]
-      (when (and fbb (fs/exists? fbb))
+                    (when (and bb-path (find-ns 'snabb.flat)) bb-path)))]
+      (when (and snabb (fs/exists? snabb))
         (dotimes [i 12]
           (let [mode (mod i 3)]
             (case mode
               ;; Fast flat writer with empty stdout: must always receive flat payload
-              0 (let [cmd (str "[{:x " i "} {:x " (+ i 10) "}] | " fbb
-                               " -e '(let [in (fastbb.flat/read-fd (parse-long (System/getenv \"SKAL_DATA_FD\")))] (fastbb.flat/write-fd (parse-long (System/getenv \"SKAL_OUT_FD\")) (mapv #(update % :x inc) in)) nil)'"
+              0 (let [cmd (str "[{:x " i "} {:x " (+ i 10) "}] | " snabb
+                               " -e '(let [in (snabb.flat/read-fd (parse-long (System/getenv \"SKAL_DATA_FD\")))] (snabb.flat/write-fd (parse-long (System/getenv \"SKAL_OUT_FD\")) (mapv #(update % :x inc) in)) nil)'"
                                " | sum :x")]
                   (is (= (+ (* 2 i) 12) (run-val cmd))))
               ;; Silent flat-capable child (empty stdout & empty flat-fd): returns nil/0 cleanly
-              1 (let [cmd (str fbb " -e 'nil' | count")]
+              1 (let [cmd (str snabb " -e 'nil' | count")]
                   (is (= 0 (run-val cmd))))
               ;; Stdout writer (>64 KB) ignoring SKAL_OUT_FD: never deadlocks
-              2 (let [cmd (str fbb " -e '(dotimes [k 2500] (println (str \"row-\" k \"-\" (apply str (repeat 32 \"a\")))))' | count")]
+              2 (let [cmd (str snabb " -e '(dotimes [k 2500] (println (str \"row-\" k \"-\" (apply str (repeat 32 \"a\")))))' | count")]
                   (is (= 2500 (run-val cmd)))))))))))

@@ -1,40 +1,40 @@
 (ns skal.ipc
-  "Content-negotiated zero-copy structured IPC between skal and fastbb/skal
-  child processes using Linux memfd + fastbb.flat (FBBFLAT1).
+  "Content-negotiated zero-copy structured IPC between skal and snabb/skal
+  child processes using Linux memfd + snabb.flat (FBBFLAT1).
 
-  When skal pipes a structured value into a fastbb-capable child process, it
+  When skal pipes a structured value into a snabb-capable child process, it
   passes a read-only memfd on fd 3 (SKAL_DATA_FD=3) alongside the normal UTF-8
   stdin pipe, and an optional output pipe on fd 4 (SKAL_OUT_FD=4) when feeding
   a downstream Clojure stage. Regular Unix programs ignore both fds and read/
-  write UTF-8 text/JSONL transparently; fastbb scripts can call (read-input) /
+  write UTF-8 text/JSONL transparently; snabb scripts can call (read-input) /
   (write-output! v) to transfer Clojure data graphs with zero serialization."
   (:require [clojure.string :as str]))
 
 (defonce ^:private flat-memfd
-  (delay (when (find-ns 'fastbb.flat) (resolve 'fastbb.flat/memfd))))
+  (delay (when (find-ns 'snabb.flat) (resolve 'snabb.flat/memfd))))
 
 (defonce ^:private flat-read-fd
-  (delay (when (find-ns 'fastbb.flat) (resolve 'fastbb.flat/read-fd))))
+  (delay (when (find-ns 'snabb.flat) (resolve 'snabb.flat/read-fd))))
 
 (defonce ^:private flat-write-fd
-  (delay (when (find-ns 'fastbb.flat) (resolve 'fastbb.flat/write-fd))))
+  (delay (when (find-ns 'snabb.flat) (resolve 'snabb.flat/write-fd))))
 
 (defn flat-available?
-  "True when running under fastbb with fastbb.flat support."
+  "True when running under snabb with snabb.flat support."
   []
   (boolean @flat-memfd))
 
 (defn flat-capable-cmd?
-  "True when argv invokes a fastbb/skal process or SKAL_FLAT_IPC=1 is set."
+  "True when argv invokes a snabb/skal process or SKAL_FLAT_IPC=1 is set."
   [argv env]
   (or (= "1" (get env "SKAL_FLAT_IPC"))
       (when-let [cmd (first argv)]
         (let [base (last (str/split (str cmd) #"/"))]
-          (boolean (#{"fbb" "skal" "bb"} base))))))
+          (boolean (#{"snabb" "skal" "bb"} base))))))
 
 (defn- sanitize-flat
   "Converts non-flat-native leaf values (like java.time.Instant) into plain
-  values so fastbb.flat/memfd succeeds on table rows from ls/ps/history."
+  values so snabb.flat/memfd succeeds on table rows from ls/ps/history."
   [v]
   (cond
     (instance? java.time.Instant v) (str v)
@@ -45,7 +45,7 @@
     :else v))
 
 (defn encode-memfd
-  "Encodes value v into an anonymous Linux memfd using fastbb.flat/memfd.
+  "Encodes value v into an anonymous Linux memfd using snabb.flat/memfd.
   Returns the integer fd, or nil if v cannot be encoded as flat data."
   [v]
   (when-let [f @flat-memfd]
@@ -54,8 +54,8 @@
       (catch Throwable _ nil))))
 
 (defn read-fd
-  "Reads a fastbb.flat value from integer fd (zero-copy mmap for memfd/file,
-  framed read for pipe). Returns nil on EOF or if fastbb.flat is unavailable."
+  "Reads a snabb.flat value from integer fd (zero-copy mmap for memfd/file,
+  framed read for pipe). Returns nil on EOF or if snabb.flat is unavailable."
   [fd]
   (when-let [f @flat-read-fd]
     (try
@@ -63,7 +63,7 @@
       (catch Throwable _ nil))))
 
 (defn write-fd!
-  "Writes value v to integer fd using fastbb.flat/write-fd. Returns bytes written."
+  "Writes value v to integer fd using snabb.flat/write-fd. Returns bytes written."
   [fd v]
   (when-let [f @flat-write-fd]
     (f (long fd) (sanitize-flat v))))

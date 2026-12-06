@@ -1,4 +1,4 @@
-//! Native static binary entry point for skal embedded directly in fastbb.
+//! Native static binary entry point for skal embedded directly in snabb.
 //!
 //! Pre-loads all core skal namespaces into the appended core image at build
 //! time (--dump-image) and exposes direct Zig natives in `skal.native` for
@@ -6,9 +6,9 @@
 const std = @import("std");
 const sys = @import("sys.zig");
 const posix = std.posix;
-const fbb = @import("fastbb");
+const snabb = @import("snabb");
 const embedded = @import("embedded");
-const api = fbb.api;
+const api = snabb.api;
 const Value = api.value.Value;
 const E = api.err.Error;
 
@@ -143,7 +143,7 @@ fn procInfoF(args: []Value) E!Value {
 // ---------------------------------------------------------------- Embed hooks
 
 const skal_libs = blk: {
-    var out: [embedded.libs.len]fbb.Lib = undefined;
+    var out: [embedded.libs.len]snabb.Lib = undefined;
     for (embedded.libs, 0..) |l, i| {
         out[i] = .{ .name = l.name, .src = l.src };
     }
@@ -193,10 +193,10 @@ fn skalMain(args: []const [:0]const u8) anyerror!void {
 }
 
 pub fn main(init: std.process.Init.Minimal) !void {
-    fbb.embed = .{
+    snabb.embed = .{
         .init = skalInit,
         .main = skalMain,
         .libs = &skal_libs,
     };
-    return fbb.main(init);
+    return snabb.main(init);
 }

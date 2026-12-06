@@ -1,6 +1,6 @@
 (ns skal.term
   "The terminal the editor draws on, through libc (babashka.ffi), the same
-  on bb and fastbb: its modes (raw while a line is edited, the ones main
+  on bb and snabb: its modes (raw while a line is edited, the ones main
   found while a command runs), its size, and keys read from fd 0 as byte
   sequences. Ctrl+C at the prompt arrives as a byte (ISIG is off while
   editing); while a line runs it is SIGINT, handled by sun.misc.Signal."
