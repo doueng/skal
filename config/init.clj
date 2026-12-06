@@ -1,11 +1,11 @@
-;; An example cljsh config: plain Clojure, loaded into the user namespace at start.
-;; Functions from cljsh.api are referred: defalias, defcmd, set-prompt!,
+;; An example skal config: plain Clojure, loaded into the user namespace at start.
+;; Functions from skal.api are referred: defalias, defcmd, set-prompt!,
 ;; set-prompt-symbol!, sh, lines, run, getenv, setenv!, ls, ps, df, which, open,
 ;; from, to, parse, http-get.
 
 ;; Aliases carried over from a fish config, each run by
-;; cljsh's data commands so it returns data, as ls does: ls -l adds :user
-;; :group, which and find are cljsh's too. ^ls, ^which, ^tree and
+;; skal's data commands so it returns data, as ls does: ls -l adds :user
+;; :group, which and find are skal's too. ^ls, ^which, ^tree and
 ;; ^date are the programs.
 (defalias "ll" "ls -l")
 (defalias "l" "ls -l")

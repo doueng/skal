@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A small terminal emulator for tests: feeds the bytes a program wrote and
-keeps the screen they leave, for the escapes cljsh's editor writes (cursor
+keeps the screen they leave, for the escapes skal's editor writes (cursor
 moves, erase, SGR, modes, OSC). Every character takes one column."""
 import re
 

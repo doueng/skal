@@ -1,6 +1,6 @@
 (ns jobs-mbt
   "Model-based test of job control: random traces of verify/quint/jobs.qnt
-  (module jobs) replayed on the real cljsh.exec (run-line, foreground!, fg!,
+  (module jobs) replayed on the real skal.exec (run-line, foreground!, fg!,
   bg!, reap-jobs!) with real sleep processes. It must run on a terminal of
   its own, so ./check.sh starts it in bench/pty.py; it acts as the terminal
   too, sending Ctrl+C and Ctrl+Z as the kernel would, SIGINT and SIGTSTP to
@@ -11,16 +11,16 @@
 
   bb -cp src:test test/jobs_mbt.clj (on a terminal)"
   (:require [clojure.string :as str]
-            [cljsh.exec :as exec]
-            [cljsh.parse :as parse]
-            [cljsh.posix :as px]
-            [cljsh.quint-traces :as q]
-            [cljsh.state :as st]))
+            [skal.exec :as exec]
+            [skal.parse :as parse]
+            [skal.posix :as px]
+            [skal.quint-traces :as q]
+            [skal.state :as st]))
 
 (def budget {:seeds [1 2] :traces 15 :max-steps 24 :hangup-traces 8})
 
 (defn setup!
-  "The shell's own setup (cljsh.main/interactive!): lead a process group,
+  "The shell's own setup (skal.main/interactive!): lead a process group,
   own the terminal, ignore the stop signals. SIGINT is ignored too: at a
   prompt JLine handles it, and the shell must survive it."
   []
@@ -50,10 +50,10 @@
 
 ;; The model's Clojure job (Threads in jobs.qnt) waits on this gate: a
 ;; foreground Clojure line, or the same form with a trailing &.
-(def clj-form "(deref user/cljsh-gate)")
+(def clj-form "(deref user/skal-gate)")
 (def threads #{3})                                ; Threads in module jobs
-(defn- new-gate! [] (intern (create-ns 'user) 'cljsh-gate (promise)))
-(defn- open-gate! [] (some-> (resolve 'user/cljsh-gate) deref (deliver :ok)))
+(defn- new-gate! [] (intern (create-ns 'user) 'skal-gate (promise)))
+(defn- open-gate! [] (some-> (resolve 'user/skal-gate) deref (deliver :ok)))
 
 (defn table-view
   "Each model job's place in the real table: :running, :stopped or :absent."
@@ -79,11 +79,11 @@
         thread? (contains? threads j)]
     (cond
       (and thread? (= action "launchFg"))
-      ;; A Clojure line in the foreground, on a worker thread as cljsh.repl
+      ;; A Clojure line in the foreground, on a worker thread as skal.repl
       ;; runs it: Ctrl+C interrupts the thread (130).
       (do (new-gate!)
           (let [f (future (swap! st/current-threads conj (Thread/currentThread))
-                          (try ((requiring-resolve 'cljsh.run/eval-line) clj-form (fn [_]))
+                          (try ((requiring-resolve 'skal.run/eval-line) clj-form (fn [_]))
                                (catch Throwable e
                                  (if (some #(instance? InterruptedException %) (take-while some? (iterate ex-cause e)))
                                    130
@@ -125,7 +125,7 @@
        "launchBg" (let [before (set (map :pgid (vals @st/jobs)))]
                     (binding [*err* (java.io.StringWriter.)]
                       (exec/run-line (parse/parse "sleep 300 &") {:mode :interactive :src "sleep 300 &"}))
-                    ;; As cljsh.repl does after each line.
+                    ;; As skal.repl does after each line.
                     (reset! st/current-pgids #{})
                     (assoc d :pg (assoc pg j (first (remove #(or (nil? %) (contains? before %)) (map :pgid (vals @st/jobs)))))))
        "ctrlC" (do (px/kill (- (owner)) px/SIGINT) d)
@@ -152,7 +152,7 @@
                    (wait-until #(and (= g (owner)) (not= "T" (proc-state g))) 2000))
                  (assoc d :fut f))
        "bgCmd" (do (binding [*err* (java.io.StringWriter.)] (exec/bg! [(str (real-id g))])) d)
-       ;; What the exit hook in cljsh.main runs on SIGHUP or SIGTERM.
+       ;; What the exit hook in skal.main runs on SIGHUP or SIGTERM.
        "hangup" (do (exec/hangup-all!)
                     (doseq [[_ g] pg :when (number? g)] (wait-until #(#{"Z" "gone"} (proc-state g)) 2000))
                     d)
@@ -211,8 +211,8 @@
 (defn -main []
   (println "JOBS-MBT START")
   (setup!)
-  ;; As cljsh.repl preloads it: a Clojure line runs through cljsh.run.
-  (require 'cljsh.run)
+  ;; As skal.repl preloads it: a Clojure line runs through skal.run.
+  (require 'skal.run)
   (let [out (or (System/getenv "JOBS_MBT_OUT") "/dev/stdout")
         results (vec (for [seed (:seeds budget)
                            [main n] [["jobs" (:traces budget)] ["jobsHangup" (:hangup-traces budget)]]]

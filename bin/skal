@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# skal launcher: runs the native embedded build/skal binary when present
+# (unless SKAL_USE_BB=1), else runs skal.main under bb with this checkout's src.
+here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+if [ -z "${SKAL_USE_BB:-}" ] && [ -x "$here/build/skal" ]; then
+  exec -a skal "$here/build/skal" "$@"
+fi
+# argv[0] skal: Rex resumes a pane's program only when its name matches.
+exec -a skal bb -cp "$here/src" -m skal.main "$@"

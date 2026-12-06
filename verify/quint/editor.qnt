@@ -1,20 +1,20 @@
 // -*- mode: quint; -*-
-// cljsh's line editor (src/cljsh/edit.clj): a buffer, a cursor, a kill ring
+// skal's line editor (src/skal/edit.clj): a buffer, a cursor, a kill ring
 // with yank and yank-pop, Up and Down prefix search in history and between
 // the lines of a multi-line buffer. Each action is one key from
-// src/cljsh/keymap.edn; typeChar is a key JLine inserts itself, after which
-// cljsh.edit/sync forgets any yank or search under way.
+// src/skal/keymap.edn; typeChar is a key JLine inserts itself, after which
+// skal.edit/sync forgets any yank or search under way.
 //
 // The buffer is a list of one-character strings, NL standing for a newline:
 // Quint has no substring. a and b are word characters; a space and a slash
 // separate words, and Ctrl+W (killWordBack) stops at either, as fish's
 // backward-kill-path-component does.
 //
-// test/cljsh/editor_mbt_test.clj replays quint run --mbt traces of the
-// editor module below on cljsh.edit and compares buffer, cursor and ring.
+// test/skal/editor_mbt_test.clj replays quint run --mbt traces of the
+// editor module below on skal.edit and compares buffer, cursor and ring.
 module editorModel {
   const MaxLen: int        // the longest buffer the model types
-  const RingSize: int      // kill ring entries kept (cljsh keeps 10)
+  const RingSize: int      // kill ring entries kept (skal keeps 10)
   const History: List[List[str]]
   const Chars: Set[str]   // what typeChar types, from a b space / NL
 

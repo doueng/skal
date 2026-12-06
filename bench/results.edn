@@ -17,26 +17,26 @@
    "ls stats 47000 files: bb's pmap uses several cores, fastbb's fibers one, and each interop call costs about 1 us"}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
  :program-pipe
- {:cljsh 109.05614800000001, :fish 120.71985600000002, :nu 104.485596},
+ {:skal 109.05614800000001, :fish 120.71985600000002, :nu 104.485596},
  :date "2026-12-03",
- :ready {:cljsh 11.45, :fish 73.49},
+ :ready {:skal 11.45, :fish 73.49},
  :ps-pipeline
- {:cljsh 54.08231500000001, :fish 37.086615, :nu 195.61419200000003},
- :start-c {:cljsh 13.061548, :fish 21.12143, :nu 10.623651},
+ {:skal 54.08231500000001, :fish 37.086615, :nu 195.61419200000003},
+ :start-c {:skal 13.061548, :fish 21.12143, :nu 10.623651},
  :lines-into-clojure
- {:cljsh 336.8142,
+ {:skal 336.8142,
   :fish 84.82458700000001,
   :nu 72.00061600000001,
   :bb 229.62342200000003},
  :ps-take-5-reads 5,
- :where-pipeline {:cljsh 510.94921300000004, :nu 281.783657},
- :prompt {:cljsh 4.05, :fish 73.49},
- :echo {:cljsh 1.07, :fish 0.64},
- :du {:cljsh 130.135702, :fish 73.94919100000001, :nu 57.06953},
+ :where-pipeline {:skal 510.94921300000004, :nu 281.783657},
+ :prompt {:skal 4.05, :fish 73.49},
+ :echo {:skal 1.07, :fish 0.64},
+ :du {:skal 130.135702, :fish 73.94919100000001, :nu 57.06953},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:cljsh 10.7, :fish 54.12},
+ :ready-p25 {:skal 10.7, :fish 54.12},
  :git-status
- {:cljsh 17.45823, :fish 29.973708000000002, :nu 14.927376},
- :prompt-p25 {:cljsh 3.21, :fish 54.12},
+ {:skal 17.45823, :fish 29.973708000000002, :nu 14.927376},
+ :prompt-p25 {:skal 3.21, :fish 54.12},
  :ls-pipeline
- {:cljsh 491.15272400000003, :fish 220.105749, :nu 272.46823}}
+ {:skal 491.15272400000003, :fish 220.105749, :nu 272.46823}}

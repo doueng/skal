@@ -1,11 +1,11 @@
 // -*- mode: quint; -*-
-// Job control (src/cljsh/exec.clj, the loop in src/cljsh/repl.clj). Each
+// Job control (src/skal/exec.clj, the loop in src/skal/repl.clj). Each
 // pipeline runs in a process group of its own. A foreground job gets the
 // terminal (tcsetpgrp) while it runs; the shell takes it back when the job
 // ends or stops. Ctrl+C and Ctrl+Z are the terminal's: the kernel sends
 // SIGINT or SIGTSTP to the group that owns it, so they reach the shell only
 // at its prompt, where it handles SIGINT (the line is dropped) and ignores
-// SIGTSTP. cljsh has no SIGCHLD handler: it reaps with waitpid, blocking for
+// SIGTSTP. skal has no SIGCHLD handler: it reaps with waitpid, blocking for
 // the foreground job and WNOHANG for the others before each prompt
 // (reap-jobs!), and reports each finished job then, once.
 //
@@ -100,7 +100,7 @@ module jobsModel {
   }
 
   // Ctrl+C with a Clojure job in the foreground: the shell, which owns the
-  // terminal, interrupts the job's thread (cljsh.exec/interrupt!).
+  // terminal, interrupts the job's thread (skal.exec/interrupt!).
   action ctrlCThread = all {
     tty == 0, Threads.contains(fgJob), job.get(fgJob) == Running, ends(fgJob, Interrupted),
     inTable' = inTable, reports' = reports, phase' = phase, drawn' = drawn, tty' = tty,

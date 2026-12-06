@@ -1,8 +1,8 @@
 const std = @import("std");
 
-/// Builds cljsh as a single static native aarch64 binary (`build/cljsh`) by
+/// Builds skal as a single static native aarch64 binary (`build/skal`) by
 /// embedding fastbb's runtime (`../fastbb/runtime/main.zig`), adding direct
-/// Zig natives (`cljsh.native`), embedding every `src/cljsh/*.clj` namespace,
+/// Zig natives (`skal.native`), embedding every `src/skal/*.clj` namespace,
 /// and appending a pre-booted core image so startup takes ~1 ms.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{ .default_target = .{ .abi = .musl, .cpu_model = .native } });
@@ -29,8 +29,8 @@ pub fn build(b: *std.Build) void {
     addSqlite(b, fastbb_mod, sqlite_dir);
     addZlib(b, fastbb_mod, zlib_dir);
 
-    // Expose src/cljsh as an import root for @embedFile in native/main.zig.
-    const cljsh_src_mod = b.createModule(.{
+    // Expose src/skal as an import root for @embedFile in native/main.zig.
+    const skal_src_mod = b.createModule(.{
         .root_source_file = b.path("src/embedded.zig"),
         .target = target,
         .optimize = optimize,
@@ -45,25 +45,25 @@ pub fn build(b: *std.Build) void {
         .strip = strip,
         .imports = &.{
             .{ .name = "fastbb", .module = fastbb_mod },
-            .{ .name = "embedded", .module = cljsh_src_mod },
+            .{ .name = "embedded", .module = skal_src_mod },
         },
     });
 
     const exe = b.addExecutable(.{
-        .name = "cljsh",
+        .name = "skal",
         .root_module = root_mod,
         .linkage = .static,
     });
 
-    if (b.option(bool, "image", "append pre-booted cljsh core image (default true)") orelse true) {
+    if (b.option(bool, "image", "append pre-booted skal core image (default true)") orelse true) {
         const dump = b.addRunArtifact(exe);
         dump.addArg("--dump-image");
-        const img = dump.addOutputFileArg("cljsh.img");
+        const img = dump.addOutputFileArg("skal.img");
         const join = b.addSystemCommand(&.{ "sh", "-c", "cp \"$1\" \"$3\" && chmod u+w \"$3\" && truncate -s %65536 \"$3\" && cat \"$2\" >> \"$3\"", "_" });
         join.addArtifactArg(exe);
         join.addFileArg(img);
-        const out = join.addOutputFileArg("cljsh");
-        const install = b.addInstallFileWithDir(out, .prefix, "cljsh");
+        const out = join.addOutputFileArg("skal");
+        const install = b.addInstallFileWithDir(out, .prefix, "skal");
         b.getInstallStep().dependOn(&install.step);
     } else {
         const install = b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = .prefix } });

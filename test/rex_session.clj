@@ -1,5 +1,5 @@
 (ns rex-session
-  "cljsh in a real Rex pane on a throwaway Rex server (rexmux's testserver,
+  "skal in a real Rex pane on a throwaway Rex server (rexmux's testserver,
   never your own server): prompt, a pipeline, Ctrl+Z, fg, Ctrl+C, the
   exit code, and Alt+Space doing nothing. Run: bb test/rex_session.clj"
   (:require [babashka.classpath :as cp]
@@ -36,14 +36,14 @@
         fails (atom [])
         check (fn [what ok] (println (if ok "ok  " "FAIL") what) (when-not ok (swap! fails conj what)))]
     (try
-      (let [created (json/parse-string (:out (ts/rex! srv "new" "cljsh" "--json" "--" (str (fs/which "bb")) "-cp" (str root "/src") "-m" "cljsh.main")) true)
+      (let [created (json/parse-string (:out (ts/rex! srv "new" "skal" "--json" "--" (str (fs/which "bb")) "-cp" (str root "/src") "-m" "skal.main")) true)
             block (first (:block_ids (first (:initial_windows created))))]
         (check "prompt" (str/includes? (wait-for srv block "λ") "λ"))
         (rexctl srv "send" block "(+ 40 2)") (rexctl srv "keys" block "enter")
         (check "clojure value" (wait-for srv block "42"))
         (rexctl srv "send" block (str "cd " root)) (rexctl srv "keys" block "enter")
         (rexctl srv "send" block "ls src | (map :name)") (rexctl srv "keys" block "enter")
-        (check "pipeline into clojure" (wait-for srv block "cljsh"))
+        (check "pipeline into clojure" (wait-for srv block "skal"))
         (rexctl srv "send" block "sleep 30") (rexctl srv "keys" block "enter")
         (Thread/sleep 500)
         (rexctl srv "keys" block "ctrl+z")
@@ -54,7 +54,7 @@
         (Thread/sleep 300)
         (rexctl srv "send" block "echo code=$?") (rexctl srv "keys" block "enter")
         (check "ctrl+c exit code" (wait-for srv block "code=130"))
-        ;; Alt+Space is a common multiplexer prefix; in cljsh it must do nothing, so the
+        ;; Alt+Space is a common multiplexer prefix; in skal it must do nothing, so the
         ;; next x is typed in insert mode rather than deleting in normal mode.
         (rexctl srv "keys" block "alt+space")
         (rexctl srv "send" block "echo alt-ok") (rexctl srv "keys" block "enter")

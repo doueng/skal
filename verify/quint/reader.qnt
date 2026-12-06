@@ -1,14 +1,14 @@
 // -*- mode: quint; -*-
-// The reader mode split and Enter (cljsh.parse/classify, incomplete? and
-// cljsh.edit/enter). A line whose first character is ( is Clojure; any other
+// The reader mode split and Enter (skal.parse/classify, incomplete? and
+// skal.edit/enter). A line whose first character is ( is Clojure; any other
 // is a command line. Enter on Clojure still inside a form starts a new
-// line; Enter on a blank last line closes the open forms (cljsh.parinfer) and
+// line; Enter on a blank last line closes the open forms (skal.parinfer) and
 // runs the line; on a command line with an open ( JLine continues the line.
 // A Clojure line with a ) that closes nothing is a reader error: it runs, and
 // the error is shown.
 //
 // Characters are typed at the end only; NL is a newline. Indentation, which
-// the real Enter adds, is left out: test/cljsh/reader_mbt_test.clj compares
+// the real Enter adds, is left out: test/skal/reader_mbt_test.clj compares
 // without spaces.
 module readerModel {
   const MaxLen: int

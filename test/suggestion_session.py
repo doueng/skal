@@ -2,8 +2,8 @@
 """The history autosuggestion stays on the input line: typing, deleting and
 dismissing it with Ctrl+C never moves the prompt or leaves lines behind,
 even for a history line that ends in a newline, a duplicate, or a
-multi-line form. Drives cljsh in a pty and reads the screen it leaves
-(test/vt.py). Run from the project root by ./check.sh; CLJSH_BB picks the bb."""
+multi-line form. Drives skal in a pty and reads the screen it leaves
+(test/vt.py). Run from the project root by ./check.sh; SKAL_BB picks the bb."""
 import importlib.util, os, shutil, sys, tempfile, time
 
 def load(name, path):
@@ -16,15 +16,15 @@ MARK = '\u00a0  '.encode()
 
 home = tempfile.mkdtemp()
 try:
-    os.makedirs(home + '/data/cljsh'); os.makedirs(home + '/config')
-    # Oldest first, as cljsh writes them: \\n is a newline in the line.
-    with open(home + '/data/cljsh/history', 'w') as f:
+    os.makedirs(home + '/data/skal'); os.makedirs(home + '/config')
+    # Oldest first, as skal writes them: \\n is a newline in the line.
+    with open(home + '/data/skal/history', 'w') as f:
         f.write('1:rex sessions\n2:rex server status\\n\n3:rex server status\\n\n'
                 '4:(+ 1\\n   2)\n5:rex session\n')
     os.environ['XDG_DATA_HOME'] = home + '/data'
     os.environ['XDG_CONFIG_HOME'] = home + '/config'
     os.chdir(os.path.dirname(os.path.abspath(__file__)) + '/..')
-    s = ptydrv.Session([os.environ.get('CLJSH_BB', 'bb'), '-cp', 'src', '-m', 'cljsh.main'])
+    s = ptydrv.Session([os.environ.get('SKAL_BB', 'bb'), '-cp', 'src', '-m', 'skal.main'])
     fails = []
     try:
         s.wait_for(MARK); time.sleep(1.5); s.pump(0.2)

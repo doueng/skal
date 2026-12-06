@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Closing the pane (SIGHUP) or SIGTERM ends cljsh and every job it started:
+"""Closing the pane (SIGHUP) or SIGTERM ends skal and every job it started:
 a background job, a stopped one and the one in the foreground
 (verify/quint/jobs.qnt, hangup). Run from the project root by ./check.sh."""
 import importlib.util, os, signal, subprocess, sys, time
@@ -13,7 +13,7 @@ def sleeps(tag):
     return [int(l.split()[0]) for l in out.splitlines() if l.rstrip().endswith('sleep ' + tag)]
 
 def run(how, tag):
-    s = ptydrv.Session(['bb', '-cp', 'src', '-m', 'cljsh.main'])
+    s = ptydrv.Session(['bb', '-cp', 'src', '-m', 'skal.main'])
     try:
         s.wait_for(MARK); time.sleep(0.8)
         s.send(('sleep %s &\r' % tag).encode()); s.wait_for(b'[1] ', 10)

@@ -1,11 +1,11 @@
 // -*- mode: quint; -*-
 // Two stages of a pipeline and the boundary between them
-// (src/cljsh/exec.clj run-pipeline, src/cljsh/value.clj). The producer is a
+// (src/skal/exec.clj run-pipeline, src/skal/value.clj). The producer is a
 // program, or a Clojure value that a writer thread turns into lines of bytes;
 // the pipe between them holds Cap lines and blocks a full writer
 // (backpressure). The consumer is a program such as head -n, which exits
 // when it has its lines, or a Clojure stage reading lazy lines such as
-// (take n), after which cljsh closes the pipe and sends SIGTERM to
+// (take n), after which skal closes the pipe and sends SIGTERM to
 // programs still running. A program that writes to a pipe nobody reads gets
 // SIGPIPE (exit code 141); the writer thread gets an IOException and stops.
 // Neither is a failure of the line: its exit code is the consumer's.
@@ -31,8 +31,8 @@ module pipelineModel {
   var consumer: CState
   var readOpen: bool        // someone holds the read end
   var writeOpen: bool       // the producer holds the write end
-  var cleaned: bool         // cljsh's cleanup after a Clojure consumer ran
-  var failure: bool         // cljsh reported the line as failed
+  var cleaned: bool         // skal's cleanup after a Clojure consumer ran
+  var failure: bool         // skal reported the line as failed
 
   pure def more(w: int): bool = Total == Infinite or w < Total
 
@@ -106,7 +106,7 @@ module pipelineModel {
   val readsWhatWasWritten = consumed <= written and (consumer == Reading implies consumed < Need)
   // A finished consumer never leaves a writer blocked on an open pipe.
   val noBlockedWriter = (consumer == Finished and (ProgramConsumer or cleaned)) implies not(readOpen)
-  // SIGPIPE and cljsh's own SIGTERM are never the line's failure.
+  // SIGPIPE and skal's own SIGTERM are never the line's failure.
   val earlyEndIsNoFailure = not(failure)
   val typeOK = bufferBounded and readsWhatWasWritten
 
@@ -146,7 +146,7 @@ module shortIntoClojure {
 
 // Which kind of stage a command word becomes (exec.clj resolve-command),
 // which decides the joint above. A Clojure function that is not
-// clojure.core's (cljsh's top, sum, uniq, column, or yours) wins over a
+// clojure.core's (skal's top, sum, uniq, column, or yours) wins over a
 // program of the same name only when values flow in; ^name always forces
 // the program. A keyword (ls | :name) gets a field or a column, nushell's get.
 module resolution {
@@ -167,7 +167,7 @@ module resolution {
   pure val cat = { keyword: false, forced: false, builtin: false, command: false, program: true, cljFn: true, coreFn: true }
   pure val reverse = { keyword: false, forced: false, builtin: false, command: false, program: false, cljFn: true, coreFn: true }
 
-  // ps | top 5 :mem runs cljsh's top; top alone runs the program.
+  // ps | top 5 :mem runs skal's top; top alone runs the program.
   run topTest = all {
     assert(resolve(top, true) == ClojureFn),
     assert(resolve(top, false) == Program),

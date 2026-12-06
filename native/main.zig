@@ -1,7 +1,7 @@
-//! Native static binary entry point for cljsh embedded directly in fastbb.
+//! Native static binary entry point for skal embedded directly in fastbb.
 //!
-//! Pre-loads all core cljsh namespaces into the appended core image at build
-//! time (--dump-image) and exposes direct Zig natives in `cljsh.native` for
+//! Pre-loads all core skal namespaces into the appended core image at build
+//! time (--dump-image) and exposes direct Zig natives in `skal.native` for
 //! /proc process inspection, terminal size ioctl, and embedded keymap.edn.
 const std = @import("std");
 const sys = @import("sys.zig");
@@ -15,12 +15,12 @@ const E = api.err.Error;
 // ---------------------------------------------------------------- native functions
 
 fn keymapEdnF(args: []Value) E!Value {
-    if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: cljsh.native/keymap-edn", .{args.len});
+    if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/keymap-edn", .{args.len});
     return api.str.fromBytes(embedded.keymap_edn);
 }
 
 fn termSizeF(args: []Value) E!Value {
-    if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: cljsh.native/term-size", .{args.len});
+    if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/term-size", .{args.len});
     const fds = [_]posix.fd_t{ 0, 1, 2 };
     for (fds) |fd| {
         var ws: posix.winsize = .{ .row = 0, .col = 0, .xpixel = 0, .ypixel = 0 };
@@ -44,9 +44,9 @@ fn readProcFile(path: []const u8, buf: []u8) ?[]const u8 {
     return buf[0..total];
 }
 
-/// (cljsh.native/proc-info pid-str) -> ShapeMap {:pid :ppid :name :state :uid :cpu-s :mem :threads :command} or nil
+/// (skal.native/proc-info pid-str) -> ShapeMap {:pid :ppid :name :state :uid :cpu-s :mem :threads :command} or nil
 fn procInfoF(args: []Value) E!Value {
-    if (args.len != 1) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: cljsh.native/proc-info", .{args.len});
+    if (args.len != 1) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/proc-info", .{args.len});
     if (!args[0].is(.string)) return .nil;
     const pid_s = api.str.bytesOf(args[0]);
     const pid = std.fmt.parseInt(i64, pid_s, 10) catch return .nil;
@@ -142,7 +142,7 @@ fn procInfoF(args: []Value) E!Value {
 
 // ---------------------------------------------------------------- Embed hooks
 
-const cljsh_libs = blk: {
+const skal_libs = blk: {
     var out: [embedded.libs.len]fbb.Lib = undefined;
     for (embedded.libs, 0..) |l, i| {
         out[i] = .{ .name = l.name, .src = l.src };
@@ -151,34 +151,34 @@ const cljsh_libs = blk: {
 };
 
 /// Hot startup namespaces pre-loaded into the static core image for ~1 ms
-/// prompt and `-c` startup; all other cljsh namespaces stay embedded in
-/// cljsh_libs (zero disk I/O) and load from memory on first use.
+/// prompt and `-c` startup; all other skal namespaces stay embedded in
+/// skal_libs (zero disk I/O) and load from memory on first use.
 const preload_nss = [_][]const u8{
-    "cljsh.state",
-    "cljsh.width",
-    "cljsh.term",
-    "cljsh.screen",
-    "cljsh.parse",
-    "cljsh.prompt",
-    "cljsh.editor",
-    "cljsh.api",
-    "cljsh.repl",
-    "cljsh.main",
+    "skal.state",
+    "skal.width",
+    "skal.term",
+    "skal.screen",
+    "skal.parse",
+    "skal.prompt",
+    "skal.editor",
+    "skal.api",
+    "skal.repl",
+    "skal.main",
 };
 
-fn cljshInit() anyerror!void {
-    const native_ns = try api.ns.findOrCreateNs(try api.ns.intern(null, "cljsh.native"));
-    _ = try api.ns.defNative(native_ns, "keymap-edn", try api.builtins.makeNative("cljsh.native/keymap-edn", keymapEdnF));
-    _ = try api.ns.defNative(native_ns, "term-size", try api.builtins.makeNative("cljsh.native/term-size", termSizeF));
-    _ = try api.ns.defNative(native_ns, "proc-info", try api.builtins.makeNative("cljsh.native/proc-info", procInfoF));
+fn skalInit() anyerror!void {
+    const native_ns = try api.ns.findOrCreateNs(try api.ns.intern(null, "skal.native"));
+    _ = try api.ns.defNative(native_ns, "keymap-edn", try api.builtins.makeNative("skal.native/keymap-edn", keymapEdnF));
+    _ = try api.ns.defNative(native_ns, "term-size", try api.builtins.makeNative("skal.native/term-size", termSizeF));
+    _ = try api.ns.defNative(native_ns, "proc-info", try api.builtins.makeNative("skal.native/proc-info", procInfoF));
     for (preload_nss) |name| {
         const n = api.ns.findNs(try api.ns.intern(null, name)) orelse continue;
         try api.rt.ensureLoaded(n);
     }
 }
 
-fn cljshMain(args: []const [:0]const u8) anyerror!void {
-    const main_ns = api.ns.findNs(try api.ns.intern(null, "cljsh.main")) orelse return error.MissingMain;
+fn skalMain(args: []const [:0]const u8) anyerror!void {
+    const main_ns = api.ns.findNs(try api.ns.intern(null, "skal.main")) orelse return error.MissingMain;
     try api.rt.ensureLoaded(main_ns);
     const v = api.ns.data(main_ns).mappings.get(try api.ns.intern(null, "-main")) orelse return error.MissingMain;
     const f = try api.eval.deref(v.as(api.value.Var));
@@ -194,9 +194,9 @@ fn cljshMain(args: []const [:0]const u8) anyerror!void {
 
 pub fn main(init: std.process.Init.Minimal) !void {
     fbb.embed = .{
-        .init = cljshInit,
-        .main = cljshMain,
-        .libs = &cljsh_libs,
+        .init = skalInit,
+        .main = skalMain,
+        .libs = &skal_libs,
     };
     return fbb.main(init);
 }

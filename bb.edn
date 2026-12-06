@@ -1,5 +1,5 @@
 {:paths ["src"]
- :tasks {test {:doc "Unit and property tests" :task (shell "bb -cp src:test -m cljsh.test-runner")}
+ :tasks {test {:doc "Unit and property tests" :task (shell "bb -cp src:test -m skal.test-runner")}
          bench {:doc "Benchmarks against fish and nu" :task (shell "bb bench/bench.clj")}
          verify:quint {:doc "The Quint models in verify/quint: typecheck, tests, a seeded simulation, then TLC over every state, one rule per run (checks.edn), with quint.checks, found through QUINT_SRC or :quint-src in local.edn (see local.example.edn). Args: [MAIN...] [--quick | --mc]."
                        :requires ([babashka.classpath :as cp])
@@ -9,5 +9,5 @@
                                  (require 'quint.checks)
                                  (apply (resolve 'quint.checks/-main) "verify/quint" *command-line-args*))}
          test:mbt {:doc "Model-based tests: Quint traces of the editor, Enter and job control replayed on the real code (job control in a pty)."
-                   :task (do (shell "bb -cp src:test -m cljsh.test-runner cljsh.editor-mbt-test cljsh.reader-mbt-test")
+                   :task (do (shell "bb -cp src:test -m skal.test-runner skal.editor-mbt-test skal.reader-mbt-test")
                              (shell "bash test/jobs_mbt.sh"))}}}

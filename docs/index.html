@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
-<meta name="description" content="cljsh, a shell with Clojure syntax that passes data between commands: what it is, why, how to install and use it, real examples, and how it works.">
-<title>cljsh: a shell that passes data, in Clojure</title>
+<meta name="description" content="skal, a shell with Clojure syntax that passes data between commands: what it is, why, how to install and use it, real examples, and how it works.">
+<title>skal: a shell that passes data, in Clojure</title>
 <style>
 /* Fonts, all SIL OFL 1.1, as WOFF2 Latin subsets: Source Serif 4 (Adobe, https://github.com/adobe-fonts/source-serif) at opsz 20
    for text, standing in for the FT's Metric; Newsreader (Production Type, https://github.com/productiontype/Newsreader)
@@ -76,20 +76,20 @@ td.r,th.r{text-align:right;font-variant-numeric:lining-nums tabular-nums}
 </style>
 <style>article p,article li{overflow-wrap:anywhere}pre.wrap{white-space:pre-wrap}code,pre{font-variant-ligatures:none;font-feature-settings:'liga' 0,'calt' 0}td code{white-space:nowrap}@media (max-width:760px){table{display:block;overflow-x:auto}}</style></head>
 <body><article>
-<h1>cljsh: a shell that passes data, in Clojure</h1>
+<h1>skal: a shell that passes data, in Clojure</h1>
 <p class=subtitle>An interactive shell where commands hand each other maps, not lines of text, and the language between the pipes is Clojure. Thirteen short steps, from the pipes you already know to how it is built.</p>
-<p><b>Try it.</b> cljsh runs on <a href='https://github.com/babashka/babashka#installation'>babashka</a> (1.13.229 or newer) on Linux:</p>
-<pre><code>git clone https://github.com/doueng/cljsh
-cljsh/bin/cljsh
-cljsh/bin/cljsh -c 'ls | top 3 :size'</code></pre>
-<p>The source is at <a href='https://github.com/doueng/cljsh'>github.com/doueng/cljsh</a>, under the MIT licence. Every example below ran in a checkout of cljsh, and every command only looks.</p>
-<nav class=contents><ol><li><a href=#s1>A pipe carries text</a></li><li><a href=#s2>Pass data instead of text</a></li><li><a href=#s3>One rule tells Clojure from commands</a></li><li><a href=#s4>What a word means</a></li><li><a href=#s5>Tables are only how data prints</a></li><li><a href=#s6>Programs at the edges</a></li><li><a href=#s7>Files and formats are data too</a></li><li><a href=#s8>Everyday tasks in bash, Nushell and cljsh</a></li><li><a href=#s9>The interactive parts</a></li><li><a href=#s10>Your config is Clojure</a></li><li><a href=#s11>Install and run</a></li><li><a href=#s12>How it works</a></li><li><a href=#s13>What it is not (yet)</a></li></ol></nav>
+<p><b>Try it.</b> skal runs on <a href='https://github.com/babashka/babashka#installation'>babashka</a> (1.13.229 or newer) on Linux:</p>
+<pre><code>git clone https://github.com/doueng/skal
+skal/bin/skal
+skal/bin/skal -c 'ls | top 3 :size'</code></pre>
+<p>The source is at <a href='https://github.com/doueng/skal'>github.com/doueng/skal</a>, under the MIT licence. Every example below ran in a checkout of skal, and every command only looks.</p>
+<nav class=contents><ol><li><a href=#s1>A pipe carries text</a></li><li><a href=#s2>Pass data instead of text</a></li><li><a href=#s3>One rule tells Clojure from commands</a></li><li><a href=#s4>What a word means</a></li><li><a href=#s5>Tables are only how data prints</a></li><li><a href=#s6>Programs at the edges</a></li><li><a href=#s7>Files and formats are data too</a></li><li><a href=#s8>Everyday tasks in bash, Nushell and skal</a></li><li><a href=#s9>The interactive parts</a></li><li><a href=#s10>Your config is Clojure</a></li><li><a href=#s11>Install and run</a></li><li><a href=#s12>How it works</a></li><li><a href=#s13>What it is not (yet)</a></li></ol></nav>
 
 <section id=s1>
 <h2>1. A pipe carries text</h2>
 <p><span class=newthought>You already do this.</span> In bash, zsh or fish you join programs with <code>|</code>. What the first prints goes into the second. In between there is only text: lines of characters, with no names on the parts.</p>
 <p>So to find the three biggest files in a folder, you must know that <code>ls -l</code> puts the size in column 5 and the name in column 9:</p>
-<pre><code>ls -l src/cljsh | sort -k5 -n -r | head -3 | awk '{print $9, $5}'</code></pre>
+<pre><code>ls -l src/skal | sort -k5 -n -r | head -3 | awk '{print $9, $5}'</code></pre>
 <pre class=out><code>exec.clj 31265
 builtins.clj 18102
 edit.clj 14906</code></pre>
@@ -100,8 +100,8 @@ edit.clj 14906</code></pre>
 <section id=s2>
 <h2>2. Pass data instead of text</h2>
 <p><a href='https://www.nushell.sh'>Nushell</a> had a simple idea. Let commands hand each other <b>structured data</b>: rows with named fields, like a small spreadsheet. Then a later stage asks for <code>size</code> by name, not by column number.</p>
-<p><b>cljsh</b> is a shell built on that idea. The difference is the language. Nushell invented its own. cljsh uses <a href='https://clojure.org'>Clojure</a>, a Lisp that is good at exactly this: a row is a Clojure <b>map</b>, such as <code>{:name "exec.clj" :size 31265}</code>, a table is a sequence of maps, and any Clojure function can be a stage of a pipeline.</p>
-<pre><code>ls src/cljsh | where :size gt 10kb | sort-desc :size | select :name :size</code></pre>
+<p><b>skal</b> is a shell built on that idea. The difference is the language. Nushell invented its own. skal uses <a href='https://clojure.org'>Clojure</a>, a Lisp that is good at exactly this: a row is a Clojure <b>map</b>, such as <code>{:name "exec.clj" :size 31265}</code>, a table is a sequence of maps, and any Clojure function can be a stage of a pipeline.</p>
+<pre><code>ls src/skal | where :size gt 10kb | sort-desc :size | select :name :size</code></pre>
 <pre class=out><code>#  name              size
 ─  ────────────  ────────
 0  exec.clj      30.5 KiB
@@ -110,13 +110,13 @@ edit.clj 14906</code></pre>
 3  parse.clj     13.8 KiB
 4  editor.clj    13.6 KiB
 5  complete.clj  12.9 KiB</code></pre>
-<figure><figcaption>A text pipe passes bytes; cljsh passes maps. The field names travel with the data.</figcaption><svg viewBox='0 0 360 110' role=img aria-label='text pipe versus data pipe'><defs><marker id=ah viewBox='0 0 8 8' refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d='M0,1 L7,4 L0,7' fill=none stroke='#33302e'/></marker></defs><text x=0 y=18 font-size=13 fill='#66605c'>bash</text><text x=40 y=18 font-size=13>ls -l</text><line x1=80 y1=14 x2=150 y2=14 stroke='#33302e' marker-end='url(#ah)'/><text x=156 y=18 font-size=13>sort -k5</text><text x=86 y=34 font-size=13 fill='#990f3d'>"-rw-r… 31265 …"</text><text x=0 y=72 font-size=13 fill='#66605c'>cljsh</text><text x=40 y=72 font-size=13>ls</text><line x1=60 y1=68 x2=150 y2=68 stroke='#33302e' marker-end='url(#ah)'/><text x=156 y=72 font-size=13>sort-desc :size</text><text x=62 y=90 font-size=13 fill='#990f3d'>{:name "exec.clj"</text><text x=62 y=104 font-size=13 fill='#990f3d'> :size 31265 …}</text></svg></figure>
-<p class=so><b>So:</b> in cljsh a pipe carries Clojure maps, and later stages pick fields by name.</p>
+<figure><figcaption>A text pipe passes bytes; skal passes maps. The field names travel with the data.</figcaption><svg viewBox='0 0 360 110' role=img aria-label='text pipe versus data pipe'><defs><marker id=ah viewBox='0 0 8 8' refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d='M0,1 L7,4 L0,7' fill=none stroke='#33302e'/></marker></defs><text x=0 y=18 font-size=13 fill='#66605c'>bash</text><text x=40 y=18 font-size=13>ls -l</text><line x1=80 y1=14 x2=150 y2=14 stroke='#33302e' marker-end='url(#ah)'/><text x=156 y=18 font-size=13>sort -k5</text><text x=86 y=34 font-size=13 fill='#990f3d'>"-rw-r… 31265 …"</text><text x=0 y=72 font-size=13 fill='#66605c'>skal</text><text x=40 y=72 font-size=13>ls</text><line x1=60 y1=68 x2=150 y2=68 stroke='#33302e' marker-end='url(#ah)'/><text x=156 y=72 font-size=13>sort-desc :size</text><text x=62 y=90 font-size=13 fill='#990f3d'>{:name "exec.clj"</text><text x=62 y=104 font-size=13 fill='#990f3d'> :size 31265 …}</text></svg></figure>
+<p class=so><b>So:</b> in skal a pipe carries Clojure maps, and later stages pick fields by name.</p>
 </section>
 
 <section id=s3>
 <h2>3. One rule tells Clojure from commands</h2>
-<p>A shell must still run <code>git status</code> without ceremony. So cljsh reads each line by one rule, the <b>paren rule</b>: a line that starts with <code>(</code>, <code>[</code>, <code>{</code>, <code>#</code>, <code>:</code> or <code>'</code> is Clojure. Anything else is a command line, with the quoting, <code>$VAR</code>, <code>~</code>, globs, redirections, <code>&amp;&amp;</code>, <code>||</code> and <code>&amp;</code> you know from other shells.</p>
+<p>A shell must still run <code>git status</code> without ceremony. So skal reads each line by one rule, the <b>paren rule</b>: a line that starts with <code>(</code>, <code>[</code>, <code>{</code>, <code>#</code>, <code>:</code> or <code>'</code> is Clojure. Anything else is a command line, with the quoting, <code>$VAR</code>, <code>~</code>, globs, redirections, <code>&amp;&amp;</code>, <code>||</code> and <code>&amp;</code> you know from other shells.</p>
 <pre><code>(+ 1 2)</code></pre>
 <pre class=out><code>3</code></pre>
 <pre><code>git status</code></pre>
@@ -124,12 +124,12 @@ edit.clj 14906</code></pre>
 <pre><code>ls | (filter #(&gt; (:size %) 10240)) | (sort-by :size) | reverse
 (-&gt;&gt; (ls) (filter #(&gt; (:size %) 10240)) (sort-by :size) reverse)</code></pre>
 <p>A bare keyword is a stage as well. It takes that field, from one map or from every row:<span class=sn></span><span class=sidenote>A word starting with a colon, such as <code>:size</code>, is a Clojure <i>keyword</i>. Keywords name the fields of maps, and a keyword is also a function that looks its field up: <code>(:size m)</code>.</span></p>
-<pre><code>ls src/cljsh | :name | (take 3)</code></pre>
+<pre><code>ls src/skal | :name | (take 3)</code></pre>
 <pre class=out><code>api.clj
 builtins.clj
 complete.clj</code></pre>
 <p>Two or more keywords keep those columns, in that order, as <code>select</code> does. A table of maps comes out:</p>
-<pre><code>ls src/cljsh | :name :size | (take 3)</code></pre>
+<pre><code>ls src/skal | :name :size | (take 3)</code></pre>
 <pre class=out><code>#  name              size
 ─  ────────────  ────────
 0  api.clj        4.7 KiB
@@ -140,13 +140,13 @@ complete.clj</code></pre>
 
 <section id=s4>
 <h2>4. What a word means</h2>
-<p>The first word of a command can name several kinds of thing. cljsh tries them in a fixed order:</p>
+<p>The first word of a command can name several kinds of thing. skal tries them in a fixed order:</p>
 <ol><li><code>^name</code>: always the program, so <code>^ls -la</code> is the real ls.</li><li>A <b>built-in</b> of the shell: cd, exit, jobs, fg, bg, export, history and a few more.</li><li>A <b>data command</b>, which returns maps instead of printing: ls, ps, df, du, find, open, http, from, to, parse, env, sys, which, git-status, jj-log and the ones you define.</li><li>A program on your PATH.</li><li>A Clojure function, such as <code>reverse</code> or <code>take</code>.</li></ol>
 <p><code>which</code> shows the answer, as data:</p>
 <pre><code>which ls git reverse</code></pre>
 <pre class=out><code>#  name     kind      path
 ─  ───────  ────────  ────────────────────
-0  ls       command   cljsh.builtins/ls
+0  ls       command   skal.builtins/ls
 1  git      program   …/bin/git
 2  reverse  function  clojure.core/reverse</code></pre>
 <p>A typo gets pointed at, with close names:</p>
@@ -161,9 +161,9 @@ complete.clj</code></pre>
 <section id=s5>
 <h2>5. Tables are only how data prints</h2>
 <p>A sequence of maps prints as a table, at most one screen high. One map prints as key and value. But the table is only how the value looks. Underneath it is still maps and numbers, so you can keep going:</p>
-<pre><code>ls src/cljsh | (first) | :size</code></pre>
+<pre><code>ls src/skal | (first) | :size</code></pre>
 <pre class=out><code>4522</code></pre>
-<pre><code>ls src/cljsh | stats :size</code></pre>
+<pre><code>ls src/skal | stats :size</code></pre>
 <pre class=out><code>key     value
 ──────  ───────
 count   33
@@ -181,12 +181,12 @@ max     31265</code></pre>
 
 <section id=s6>
 <h2>6. Programs at the edges</h2>
-<p>Most tools are still ordinary programs that speak text, and cljsh runs them unchanged. Where a program meets Clojure, cljsh converts at a <b>boundary</b>:</p>
+<p>Most tools are still ordinary programs that speak text, and skal runs them unchanged. Where a program meets Clojure, skal converts at a <b>boundary</b>:</p>
 <ul><li>Program to program is a plain kernel pipe, as in any shell. Nothing is converted, so it is as fast.</li><li>Program into a Clojure stage becomes a lazy sequence of lines.</li><li>Clojure into a program becomes text: strings as they are, sequences one item per line, maps as JSON lines.</li></ul>
 <figure><figcaption>Bytes become lines going into Clojure; values become text going out.</figcaption><svg viewBox='0 0 360 70' role=img aria-label='the boundary between programs and Clojure'><defs><marker id=ah2 viewBox='0 0 8 8' refX=7 refY=4 markerWidth=7 markerHeight=7 orient=auto><path d='M0,1 L7,4 L0,7' fill=none stroke='#33302e'/></marker></defs><text x=0 y=20 font-size=13>program</text><line x1=58 y1=16 x2=128 y2=16 stroke='#33302e' marker-end='url(#ah2)'/><text x=134 y=20 font-size=13>(clojure)</text><line x1=196 y1=16 x2=266 y2=16 stroke='#33302e' marker-end='url(#ah2)'/><text x=272 y=20 font-size=13>program</text><text x=66 y=40 font-size=13 fill='#990f3d'>lines</text><text x=200 y=40 font-size=13 fill='#990f3d'>text, JSON</text><text x=0 y=62 font-size=13 fill='#66605c'>program | program stays a kernel pipe</text></svg></figure>
 <pre><code>seq 1 100000 | (filter #(.endsWith % "777")) | (count)</code></pre>
 <pre class=out><code>100</code></pre>
-<pre><code>ls src/cljsh | (map :name) | grep -c clj</code></pre>
+<pre><code>ls src/skal | (map :name) | grep -c clj</code></pre>
 <pre class=out><code>32</code></pre>
 <p>Because the lines are lazy, a stage that stops early stops the program too, and a slow program streams: <code>tail -f app.log | (filter #(re-find #"ERROR" %))</code> prints each match as it comes.</p>
 <p class=so><b>So:</b> text programs plug in unchanged: bytes turn into lazy lines going in, and values turn into text going out.</p>
@@ -202,7 +202,7 @@ max     31265</code></pre>
 <pre class=out><code>#       size     avail  mount
 ─  ─────────  ────────  ─────
 0  108.0 GiB  15.9 GiB  /</code></pre>
-<pre><code>ls src/cljsh | top 1 :size | to json</code></pre>
+<pre><code>ls src/skal | top 1 :size | to json</code></pre>
 <pre class=out><code>[ {
   "name" : "exec.clj",
   "type" : "file",
@@ -215,22 +215,22 @@ max     31265</code></pre>
 </section>
 
 <section id=s8>
-<h2>8. Everyday tasks in bash, Nushell and cljsh</h2>
+<h2>8. Everyday tasks in bash, Nushell and skal</h2>
 <p>The same job in each shell:</p>
-<table><tr><th>task</th><th>bash</th><th>Nushell</th><th>cljsh</th></tr>
+<table><tr><th>task</th><th>bash</th><th>Nushell</th><th>skal</th></tr>
 <tr><td>biggest files</td><td><code>ls -l | sort -k5 -nr | head -5</code></td><td><code>ls | sort-by size -r | first 5</code></td><td><code>ls | top 5 :size</code></td></tr>
 <tr><td>memory hogs</td><td><code>ps -eo rss,comm --sort=-rss | head</code></td><td><code>ps | sort-by mem -r | first 5</code></td><td><code>ps | top 5 :mem</code></td></tr>
 <tr><td>disk nearly full?</td><td><code>df -h</code>, then read it</td><td><code>sys disks</code></td><td><code>df | (filter #(&gt; (:use% %) 80))</code></td></tr>
 <tr><td>one field of a file</td><td><code>jq .tasks x.json</code></td><td><code>open x.json | get tasks</code></td><td><code>open x.json | :tasks</code></td></tr>
 <tr><td>count by kind</td><td><code>… | sort | uniq -c</code></td><td><code>… | group-by type</code></td><td><code>ls | count-by :type</code></td></tr>
 <tr><td>any computation</td><td>another language</td><td>Nushell's language</td><td><code>(-&gt;&gt; (ps) (map :name) frequencies)</code></td></tr></table>
-<p>Where a POSIX shell is still the right tool: scripts that must run everywhere, and snippets copied from the web. cljsh runs <code>bash -c '…'</code> for those like any other program. Where Nushell is ahead: a bigger built-in library and years of polish. Where cljsh fits: you already know Clojure, or want to, and want all of it at the prompt.</p>
+<p>Where a POSIX shell is still the right tool: scripts that must run everywhere, and snippets copied from the web. skal runs <code>bash -c '…'</code> for those like any other program. Where Nushell is ahead: a bigger built-in library and years of polish. Where skal fits: you already know Clojure, or want to, and want all of it at the prompt.</p>
 <p class=so><b>So:</b> most text-munging pipelines become one data command and a field name.</p>
 </section>
 
 <section id=s9>
 <h2>9. The interactive parts</h2>
-<p>A shell is mostly typing. cljsh has its own line editor, and its keys follow fish's: Ctrl+A and Ctrl+E, Alt+B and Alt+F, Ctrl+W, Ctrl+R to search history, Up to recall lines that start with what you typed, Alt+. for the last argument, <code>!!</code> and <code>!$</code>, and Ctrl+X Ctrl+E to edit the line in your editor. It starts in vi insert mode, with Escape for normal mode, or in emacs mode if you prefer; <code>help keys</code> lists every binding.</p>
+<p>A shell is mostly typing. skal has its own line editor, and its keys follow fish's: Ctrl+A and Ctrl+E, Alt+B and Alt+F, Ctrl+W, Ctrl+R to search history, Up to recall lines that start with what you typed, Alt+. for the last argument, <code>!!</code> and <code>!$</code>, and Ctrl+X Ctrl+E to edit the line in your editor. It starts in vi insert mode, with Escape for normal mode, or in emacs mode if you prefer; <code>help keys</code> lists every binding.</p>
 <ul><li><b>Completion knows the data.</b> Tab after <code>:</code> offers the fields of the value flowing in, worked out from the commands before it, so <code>ls | (filter #(&gt; (:s</code> offers <code>:size</code>.</li>
 <li><b>Multi-line Clojure.</b> Enter inside an open form starts an indented line. Enter on a blank line closes the open forms by their indentation and runs them.</li>
 <li><b>Job control.</b> Ctrl+C stops the foreground job, Ctrl+Z suspends it, and <code>jobs</code>, <code>fg</code> and <code>bg</code> work as usual. A Clojure form ending in <code>&amp;</code> runs on a thread and reports its value at the next prompt.</li>
@@ -241,7 +241,7 @@ max     31265</code></pre>
 
 <section id=s10>
 <h2>10. Your config is Clojure</h2>
-<p>cljsh loads <code>~/.config/cljsh/init.clj</code> at start, into the same namespace your lines run in. So the config language is the shell's language. Three functions do most of the work:</p>
+<p>skal loads <code>~/.config/skal/init.clj</code> at start, into the same namespace your lines run in. So the config language is the shell's language. Three functions do most of the work:</p>
 <pre><code>(defalias "ll" "ls -l")
 
 (defcmd "today"
@@ -258,27 +258,27 @@ max     31265</code></pre>
 ───────  ──────────
 date     2026-12-02
 weekday  WEDNESDAY</code></pre>
-<pre><code>ls src/cljsh | big | length</code></pre>
+<pre><code>ls src/skal | big | length</code></pre>
 <pre class=out><code>6</code></pre>
-<p>As <code>big</code> shows, any function you <code>defn</code> there is a pipeline stage. config/init.clj in the repository is a fuller example. Keys are rebound in <code>~/.config/cljsh/keymap.edn</code>, for example <code>{:editing-mode :emacs}</code>. History is kept in <code>~/.local/share/cljsh/history</code>.</p>
+<p>As <code>big</code> shows, any function you <code>defn</code> there is a pipeline stage. config/init.clj in the repository is a fuller example. Keys are rebound in <code>~/.config/skal/keymap.edn</code>, for example <code>{:editing-mode :emacs}</code>. History is kept in <code>~/.local/share/skal/history</code>.</p>
 <p class=so><b>So:</b> aliases, commands and the prompt are a few lines of Clojure.</p>
 </section>
 
 <section id=s11>
 <h2>11. Install and run</h2>
-<p>cljsh is about 4,900 lines of Clojure in 32 files, run as source by <b>babashka</b> (<code>bb</code>), a fast-starting Clojure for scripts. There is nothing to build.</p>
-<ol><li>Install babashka 1.13.229 or newer, from <a href='https://github.com/babashka/babashka#installation'>its install page</a> or your package manager. cljsh needs Linux with glibc 2.35 or newer.<span class=sn></span><span class=sidenote>It calls libc directly for terminal modes, process groups and spawning, so other systems need porting work. Pull requests welcome.</span></li>
-<li>Clone the repository and put <code>bin/cljsh</code> on your PATH:
-<pre><code>git clone https://github.com/doueng/cljsh
-ln -s "$PWD/cljsh/bin/cljsh" ~/.local/bin/</code></pre></li>
-<li>Run <code>cljsh</code> in your terminal, and <code>help</code> at its prompt.</li></ol>
-<p>Optional extras: <code>zoxide</code> for <code>z</code>, <code>git</code> and <code>jj</code> for their data commands. To make it the shell your terminal opens, set the terminal's command to <code>cljsh</code>. Keep your login shell a POSIX one, since scripts and tools expect that.</p>
-<p>To work on cljsh itself:</p>
+<p>skal is about 4,900 lines of Clojure in 32 files, run as source by <b>babashka</b> (<code>bb</code>), a fast-starting Clojure for scripts. There is nothing to build.</p>
+<ol><li>Install babashka 1.13.229 or newer, from <a href='https://github.com/babashka/babashka#installation'>its install page</a> or your package manager. skal needs Linux with glibc 2.35 or newer.<span class=sn></span><span class=sidenote>It calls libc directly for terminal modes, process groups and spawning, so other systems need porting work. Pull requests welcome.</span></li>
+<li>Clone the repository and put <code>bin/skal</code> on your PATH:
+<pre><code>git clone https://github.com/doueng/skal
+ln -s "$PWD/skal/bin/skal" ~/.local/bin/</code></pre></li>
+<li>Run <code>skal</code> in your terminal, and <code>help</code> at its prompt.</li></ol>
+<p>Optional extras: <code>zoxide</code> for <code>z</code>, <code>git</code> and <code>jj</code> for their data commands. To make it the shell your terminal opens, set the terminal's command to <code>skal</code>. Keep your login shell a POSIX one, since scripts and tools expect that.</p>
+<p>To work on skal itself:</p>
 <pre><code>bb test        # unit and property tests
 ./check.sh     # everything
 QUICK=1 ./check.sh</code></pre>
 <p>check.sh needs python3, and uses quint, hyperfine, fish and nu when they are there. local.example.edn shows how to point the optional checks at tools outside the repository.</p>
-<p class=so><b>So:</b> install babashka, clone, and put bin/cljsh on your PATH.</p>
+<p class=so><b>So:</b> install babashka, clone, and put bin/skal on your PATH.</p>
 </section>
 
 <section id=s12>
@@ -300,7 +300,7 @@ QUICK=1 ./check.sh</code></pre>
 <li><b>Classify and parse.</b> The paren rule picks Clojure or a command line. Clojure is evaluated by babashka's interpreter in the <code>user</code> namespace. A command line is parsed into stages, with quoting, globs and redirections.</li>
 <li><b>Resolve and run.</b> Each stage's first word is resolved in the order of step 4. Programs are started with <code>posix_spawn</code> in their own process group, which owns the terminal while it runs; that is what makes Ctrl+C and Ctrl+Z reach the job and not the shell. Clojure stages run on threads, joined to programs by the boundary of step 6.</li>
 <li><b>Print.</b> A value is printed by its shape: a sequence of maps as a table, measured in display columns so CJK and emoji line up.</li></ul>
-<p>babashka has no terminal or job-control library, so cljsh calls libc itself through <code>babashka.ffi</code>: raw mode, window size, signals, pipes, process groups and wait. The first prompt is drawn before the editor has loaded, and keys typed meanwhile are kept, so the shell feels ready at once.<span class=sn></span><span class=sidenote>In one run on the author's laptop, busy with other work at the time, the first prompt appeared in 30 ms against fish's 73, a typed key echoed in under 2 ms, and listing, filtering and sorting 47,000 files took 213 ms against Nushell's 274. ./check.sh measures these each run and fails when a budget in bench/budgets.edn is missed.</span></p>
+<p>babashka has no terminal or job-control library, so skal calls libc itself through <code>babashka.ffi</code>: raw mode, window size, signals, pipes, process groups and wait. The first prompt is drawn before the editor has loaded, and keys typed meanwhile are kept, so the shell feels ready at once.<span class=sn></span><span class=sidenote>In one run on the author's laptop, busy with other work at the time, the first prompt appeared in 30 ms against fish's 73, a typed key echoed in under 2 ms, and listing, filtering and sorting 47,000 files took 213 ms against Nushell's 274. ./check.sh measures these each run and fails when a budget in bench/budgets.edn is missed.</span></p>
 <p>The tricky parts are checked by more than tests. verify/quint holds <a href='https://quint-lang.org'>Quint</a> models of the editor, of Enter, of job control and of the pipeline boundary, about 900 lines, with invariants such as: the cursor stays in the buffer, one process group owns the terminal, Ctrl+C never ends the shell, no finished job is left a zombie at a prompt. Traces from those models are replayed against the real code. Property tests generate random edits and command lines, and scripted sessions drive the shell in a pseudo-terminal, as a person would.</p>
 <p class=so><b>So:</b> a pure editor, a paren rule, a resolver and a runner that uses process groups, all in Clojure on babashka, with formal models of the hard parts.</p>
 </section>
@@ -315,11 +315,11 @@ QUICK=1 ./check.sh</code></pre>
 
 <section id=whole>
 <h2>The whole picture</h2>
-<p>A classic pipe carries text, so each stage re-parses it (1). cljsh passes Clojure maps instead, and later stages pick fields by name (2). A line starting with a bracket is Clojure; anything else is a command line, and a (form) stage gets the data last (3). A word is a program, a built-in, a data command or a Clojure function, in that order (4). Tables are only how data prints; under them it stays data (5). Text programs plug in at a boundary that turns bytes into lazy lines and values into text (6), and open, from, parse and to convert formats (7). Together they shrink most text-munging pipelines (8). The editor feels like fish and knows your fields (9), and the config is Clojure (10). Install babashka, clone, and run bin/cljsh (11). Inside, a pure editor feeds a resolver and a runner built on process groups, with formal models of the hard parts (12). It is for interactive work, not for sh scripts (13).</p>
+<p>A classic pipe carries text, so each stage re-parses it (1). skal passes Clojure maps instead, and later stages pick fields by name (2). A line starting with a bracket is Clojure; anything else is a command line, and a (form) stage gets the data last (3). A word is a program, a built-in, a data command or a Clojure function, in that order (4). Tables are only how data prints; under them it stays data (5). Text programs plug in at a boundary that turns bytes into lazy lines and values into text (6), and open, from, parse and to convert formats (7). Together they shrink most text-munging pipelines (8). The editor feels like fish and knows your fields (9), and the config is Clojure (10). Install babashka, clone, and run bin/skal (11). Inside, a pure editor feeds a resolver and a runner built on process groups, with formal models of the hard parts (12). It is for interactive work, not for sh scripts (13).</p>
 <pre><code>ls | where :size gt 10kb | sort-desc :size | select :name :size
 ps | top 5 :mem
 open package.json | :dependencies | keys
 git log --oneline -20 | (map count) | (apply max)</code></pre>
-<p>Source, issues and the MIT licence: <a href='https://github.com/doueng/cljsh'>github.com/doueng/cljsh</a>.</p>
+<p>Source, issues and the MIT licence: <a href='https://github.com/doueng/skal'>github.com/doueng/skal</a>.</p>
 </section>
 </article></body></html>

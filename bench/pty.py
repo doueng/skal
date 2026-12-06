@@ -3,7 +3,7 @@
 Ghostty does, and time what the user feels.
 
   pty.py prompt MARKER -- CMD...   ms from exec to the first prompt (MARKER seen)
-  pty.py ready MARKER -- CMD...    ms until the editor's own prompt, after cljsh's
+  pty.py ready MARKER -- CMD...    ms until the editor's own prompt, after skal's
                                    instant prompt is erased (\r ESC[nA ESC[J)
   pty.py echo MARKER -- CMD...     ms from writing a key to seeing it echoed
   pty.py script MARKER FILE -- CMD...  run a scripted session (tests), print the screen bytes
