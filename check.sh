@@ -120,16 +120,13 @@ echo '== value-aware completion'
 python3 -I bench/pty.py script '\u00a0  ' test/session/complete.json -- bb -cp src -m skal.main >/dev/null
 echo 'completion ok'
 
-echo '== autosuggestion stays on the input line'
-# A history line ending in a newline, a duplicate and a multi-line form: typing,
-# deleting and Ctrl+C never move the prompt or leave lines (test/vt.py reads the screen).
-python3 -I test/suggestion_session.py
-
-# skal in a pane of a throwaway Rex server (builds Rex through Guix once).
-if [ -n "${REX:-}" ]; then
-  echo '== Rex pane'
-  bb test/rex_session.clj
-fi
+echo '== Rex pane: job control, and the autosuggestion stays on the input line'
+# skal in panes of a throwaway Rex server, as rexdrive scenarios (guix's
+# desktop/build/rexdrive): the prompt, Ctrl+Z, fg, Ctrl+C and Alt+Space; and
+# T330's history autosuggestion, each screen and cursor against
+# test/rex/golden. Exit 2 means no rexdrive was found: skipped.
+status=0; bb test/rex_session.clj || status=$?
+if [ $status = 2 ]; then echo 'skip: no rexdrive (REXDRIVE or :rexdrive in local.edn)'; elif [ $status != 0 ]; then exit $status; fi
 
 echo '== benchmarks'
 bb bench/bench.clj ${QUICK:+--quick}

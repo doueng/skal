@@ -1,7 +1,8 @@
 ;; Copy to local.edn (ignored by git) to point the optional checks at tools
 ;; outside this repo. Each key is optional; environment variables win.
 ;;   :quint-src     quint.checks, which bb verify:quint runs (or QUINT_SRC)
-;;   :rexmux-test   rexmux's test helpers, for REX=1 ./check.sh (or REXMUX_TEST)
+;;   :rexdrive      guix's desktop/build/rexdrive/src, for test/rex_session.clj (or REXDRIVE;
+;;                  else beside :rexmux-test or REXMUX_TEST, else ~/guix's)
 ;;   :bench-du-dir  a large folder for the du benchmark; this repo by default
 ;; For example:
 ;; {:quint-src "/path/to/quint/src"

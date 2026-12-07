@@ -1,0 +1,13 @@
+λ ~/work
+   rex server status
+
+
+
+
+
+
+
+
+
+
+-- cursor 2,12

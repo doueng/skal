@@ -1,67 +1,86 @@
 (ns rex-session
-  "skal in a real Rex pane on a throwaway Rex server (rexmux's testserver,
-  never your own server): prompt, a pipeline, Ctrl+Z, fg, Ctrl+C, the
-  exit code, and Alt+Space doing nothing. Run: bb test/rex_session.clj"
+  "skal in real Rex panes on a throwaway Rex server (never your own), run as
+  rexdrive scenarios: each is data, run inside Rex's Lua engine with real key
+  events and event waits, no fixed sleeps. Two run at once, each in its own
+  session:
+
+  - job control: the prompt, a Clojure value, a pipeline, Ctrl+Z, fg, Ctrl+C
+    and its exit code, and Alt+Space doing nothing (each job step waits on
+    the foreground process, Rex's process_changed event);
+  - T330, the history autosuggestion stays on the input line: typing,
+    deleting and Ctrl+C never move the prompt or leave lines behind. Each
+    [:expect name] waits for the exact screen and cursor in
+    test/rex/golden/suggestion.<name>.txt, then checks it holds 30 ms, so a
+    late redraw fails too. REXDRIVE_UPDATE=1 rewrites the goldens.
+
+  Run: bb test/rex_session.clj. rexdrive comes from REXDRIVE or :rexdrive
+  in local.edn, else beside :rexmux-test, else ~/guix's
+  desktop/build/rexdrive/src; exits 2 when there is none."
   (:require [babashka.classpath :as cp]
             [babashka.fs :as fs]
-            [babashka.process :as p]
-            [cheshire.core :as json]
             [clojure.string :as str]))
 
 (def root (str (fs/parent (fs/parent (fs/absolutize *file*)))))
+(def local (try (read-string (slurp (str root "/local.edn"))) (catch Exception _ nil)))
+(def rexdrive-src
+  (or (System/getenv "REXDRIVE") (:rexdrive local)
+      (when-let [t (or (System/getenv "REXMUX_TEST") (:rexmux-test local))]
+        (str (fs/path t ".." ".." "rexdrive" "src")))
+      (let [d (str (fs/path (fs/home) "guix" "desktop" "build" "rexdrive" "src"))] (when (fs/exists? d) d))
+      (do (println "rex_session: no rexdrive; set REXDRIVE or :rexdrive in local.edn") (System/exit 2))))
+(cp/add-classpath rexdrive-src)
+(require '[rexdrive :as rd])
 
-;; rexmux's test helpers: REXMUX_TEST, else :rexmux-test in local.edn (see
-;; local.example.edn).
-(cp/add-classpath (or (System/getenv "REXMUX_TEST")
-                      (:rexmux-test (try (read-string (slurp (str root "/local.edn"))) (catch Exception _ nil)))
-                      (do (println "rex_session: set REXMUX_TEST or :rexmux-test in local.edn") (System/exit 1))))
-(require '[rexmux.testserver :as ts])
+(def skal [(str (fs/which "bb")) "-cp" (str root "/src") "-m" "skal.main"])
 
-(defn rexctl [srv & args]
-  (let [r (apply p/sh {:env (ts/env srv)} "rexctl" "-S" (:address srv) args)]
-    (when-not (zero? (:exit r)) (throw (ex-info (str "rexctl " (first args) ": " (:err r)) {:args args})))
-    (:out r)))
+(defn jobctl [home]
+  {:name "jobctl" :cmd skal :cwd root :size [100 30]
+   :env {"XDG_DATA_HOME" (str home "/jobctl-data") "XDG_CONFIG_HOME" (str home "/none")}
+   :steps [[:screen "λ"] [:raw]
+           [:type "(+ 40 2)"] [:key "enter"] [:screen "\n42\n"]
+           [:type "ls src | (map :name)"] [:key "enter"] [:screen "skal"]
+           ;; The job is in the foreground before Ctrl+Z, by Rex's process event.
+           [:type "sleep 30"] [:key "enter"] [:fg "sleep"]
+           [:key "ctrl+z"] [:screen "[1] stopped"] [:raw]
+           [:type "fg"] [:key "enter"] [:fg "sleep"]
+           [:key "ctrl+c"] [:fg "bb"] [:raw]
+           [:type "echo code=$?"] [:key "enter"] [:screen "code=130"]
+           ;; Alt+Space is a common multiplexer prefix; in skal it must do
+           ;; nothing, so the next x is typed in insert mode, not a delete.
+           [:key "alt+space"] [:type "echo alt-ok"] [:key "enter"] [:screen "\nalt-ok"]]})
 
-(defn screen [srv block] (rexctl srv "read" block "--visible"))
-
-(defn wait-for [srv block text]
-  (loop [n 0]
-    (let [s (screen srv block)]
-      (cond (str/includes? s text) s
-            (> n 100) (throw (ex-info (str "not on screen: " text) {:screen s}))
-            :else (do (Thread/sleep 100) (recur (inc n)))))))
+(defn suggestion [home]
+  ;; History, oldest first as skal writes it: \n is a newline in the line.
+  (fs/create-dirs (str home "/data/skal"))
+  (fs/create-dirs (str home "/work"))
+  (spit (str home "/data/skal/history")
+        (str "1:rex sessions\n2:rex server status\\n\n3:rex server status\\n\n"
+             "4:(+ 1\\n   2)\n5:rex session\n"))
+  {:name "suggestion" :cmd skal :cwd (str home "/work") :size [80 12] :golden (str root "/test/rex/golden")
+   :env {"HOME" home "XDG_DATA_HOME" (str home "/data") "XDG_CONFIG_HOME" (str home "/none")}
+   :steps [[:screen "λ"] [:raw] [:expect "start"]
+           [:type "rex ser"] [:expect "rex-ser"]
+           [:type "v"] [:expect "rex-serv"]
+           [:key "backspace"] [:expect "one-backspace"]
+           [:key "backspace"] [:expect "two-backspaces"]
+           [:keys ["backspace" "backspace" "backspace"]] [:expect "back-to-rex"]
+           ;; Ctrl+C keeps the line as typed, without its suggestion, then a new prompt.
+           [:key "ctrl+c"] [:expect "ctrl-c"]
+           ;; A multi-line history entry suggests on the input line only.
+           [:type "(+ "] [:expect "multi-line"]]})
 
 (defn -main []
-  (let [srv (ts/start!)
-        fails (atom [])
-        check (fn [what ok] (println (if ok "ok  " "FAIL") what) (when-not ok (swap! fails conj what)))]
-    (try
-      (let [created (json/parse-string (:out (ts/rex! srv "new" "skal" "--json" "--" (str (fs/which "bb")) "-cp" (str root "/src") "-m" "skal.main")) true)
-            block (first (:block_ids (first (:initial_windows created))))]
-        (check "prompt" (str/includes? (wait-for srv block "λ") "λ"))
-        (rexctl srv "send" block "(+ 40 2)") (rexctl srv "keys" block "enter")
-        (check "clojure value" (wait-for srv block "42"))
-        (rexctl srv "send" block (str "cd " root)) (rexctl srv "keys" block "enter")
-        (rexctl srv "send" block "ls src | (map :name)") (rexctl srv "keys" block "enter")
-        (check "pipeline into clojure" (wait-for srv block "skal"))
-        (rexctl srv "send" block "sleep 30") (rexctl srv "keys" block "enter")
-        (Thread/sleep 500)
-        (rexctl srv "keys" block "ctrl+z")
-        (check "ctrl+z stops the job" (wait-for srv block "[1] stopped"))
-        (rexctl srv "send" block "fg") (rexctl srv "keys" block "enter")
-        (Thread/sleep 500)
-        (rexctl srv "keys" block "ctrl+c")
-        (Thread/sleep 300)
-        (rexctl srv "send" block "echo code=$?") (rexctl srv "keys" block "enter")
-        (check "ctrl+c exit code" (wait-for srv block "code=130"))
-        ;; Alt+Space is a common multiplexer prefix; in skal it must do nothing, so the
-        ;; next x is typed in insert mode rather than deleting in normal mode.
-        (rexctl srv "keys" block "alt+space")
-        (rexctl srv "send" block "echo alt-ok") (rexctl srv "keys" block "enter")
-        (check "alt+space passes" (wait-for srv block "alt-ok"))
-        (spit (str root "/test/rex_session.screen.txt") (screen srv block)))
-      (catch Exception e (println "FAIL" (ex-message e) (pr-str (ex-data e))) (swap! fails conj :error))
-      (finally (ts/stop! srv)))
-    (System/exit (if (empty? @fails) 0 1))))
+  (let [home (str (fs/create-temp-dir {:prefix "skal-rex-"}))
+        srv (rd/server!)]
+    (System/exit
+     (try
+       (let [scenarios [(jobctl home) (suggestion home)]
+             results (rd/run-all! srv scenarios :parallel 2)
+             golden (mapcat #(rd/golden! (str root "/test/rex/golden") %) (rest results))
+             ok (every? rd/report results)]
+         (doseq [{:keys [file want got]} golden]
+           (println "FAIL golden" file) (println "want:") (print want) (println "got:") (print got))
+         (if (and ok (empty? golden)) 0 1))
+       (finally (rd/stop! srv) (fs/delete-tree home))))))
 
 (-main)
