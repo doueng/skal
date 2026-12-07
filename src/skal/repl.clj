@@ -110,6 +110,21 @@
 (def ^:private edit-state (lazy skal.edit/state))
 (def ^:private edit-enter (lazy skal.edit/enter))
 (def ^:private vi-step (lazy skal.vi/step))
+(def ^:private type-char (lazy skal.parinfer/type-char))
+(def ^:private delete-back (lazy skal.parinfer/delete-back))
+(def ^:private classify (lazy skal.parse/classify))
+
+(defn- pair
+  "Balanced typing (skal.parinfer) for text s typed at cur, in a Clojure
+  line once the editor's code has loaded: {:buf :cur}, or nil to insert s."
+  [buf cur s]
+  (when (and @st/balanced-parens? (= 1 (count s)) (some-> @preloaded realized?)
+             (= :clj (classify (str (subs buf 0 cur) s (subs buf cur)))))
+    (type-char buf cur (first s))))
+
+(defn- unpair [buf cur]
+  (when (and @st/balanced-parens? (some-> @preloaded realized?) (= :clj (classify buf)))
+    (delete-back buf cur)))
 (def ^:private vi-clamp (lazy skal.vi/clamp))
 (def ^:private complete (lazy skal.complete/complete))
 (def ^:private run-line (lazy skal.exec/run-line))
@@ -161,6 +176,8 @@
    :vi vi-step
    :clamp vi-clamp
    :enter edit-enter
+   :pair pair
+   :unpair unpair
    :incomplete? incomplete?
    :history history-lines
    :history-now history-now

@@ -49,6 +49,12 @@ echo '== multi-line Clojure'
 python3 -I bench/pty.py script '\u00a0  ' test/session/multiline.json -- bb -cp src -m skal.main >/dev/null
 echo 'multi-line ok'
 
+echo '== balanced parens and ='
+# Typing keeps brackets paired outside strings and comments, Backspace
+# deletes an empty pair, a paste stays as pasted, and == in normal mode
+# formats the form at the cursor (test/vt.py reads the screen).
+python3 -I test/paren_session.py
+
 echo '== keys (fish defaults, Rex encodings, bracketed paste, Ctrl+X Ctrl+E)'
 # Ctrl+W, Ctrl+A, Alt+F, Ctrl+E, Ctrl+Y, Alt+., Ctrl+U, Alt+B, Ctrl+K, Shift+Enter
 # as Rex sends it (CSI 27;2;13~), Alt+Up (CSI 1;3A), Ctrl+X Ctrl+E through

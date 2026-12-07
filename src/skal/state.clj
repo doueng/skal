@@ -28,6 +28,7 @@
 (defonce prompt-fn (atom nil))      ; user prompt: (fn [] string)
 (def default-prompt-symbol "λ")   ; built in; set-prompt-symbol! overrides it
 (defonce prompt-symbol (atom default-prompt-symbol)) ; the symbol that leads the default prompt
+(defonce balanced-parens? (atom true)) ; typing an opener or a double quote in Clojure inserts its pair (skal.parinfer/type-char)
 (defonce prompt-highlight? (atom false)) ; opt-in live syntax highlighting and schema hints (plain prompt by default)
 (defonce dirs (atom {:back [] :fwd []})) ; folder history (skal.dirs)
 (defonce keymap (atom nil))         ; a future of skal.keymap/prepare, started by main

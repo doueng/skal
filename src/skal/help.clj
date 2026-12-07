@@ -36,6 +36,8 @@
   its name (^ls, ^find, ^du). Programs pass bytes; into Clojure they come as lazy
   lines; out of Clojure strings, lines or JSON.
   Enter in an open form indents; Enter on a blank line closes the forms and runs.
+  Typing ( [ { or \" adds its closer, typing a closer steps over it; == in normal
+  mode formats the form (set-balanced-parens! false turns pairing off).
   Tab after : offers the keys of the value flowing in. *1 *2 *3 *e as in a REPL.
   A | :key stage gets a field or a column: ls | :name, and ls | :name :size keeps
   those columns, as select does. (form) & is a Clojure job.

@@ -296,6 +296,8 @@
 
 ;; ------------------------------------------------------------ Enter
 
+(declare enter*)
+
 (defn enter
   "What Enter does to line s with the cursor at cur, by the paren rule. An
   open Clojure form gets a new line, indented under it; a blank last line
@@ -304,6 +306,16 @@
   pipe or quote, through the parser: incomplete?). Returns :accept, [:insert text] or
   [:replace text]."
   [s cur]
+  (let [tail (subs s cur)
+        head (subs s 0 cur)]
+    (if (and (seq tail) (re-matches #"[\s\)\]\}]*" tail) (= :clj (parse/classify s)) (parse/incomplete? head))
+      ;; Only closers after the cursor, as balanced typing leaves them: the
+      ;; text before the cursor decides, and the closers move with it.
+      (enter* head cur)
+      (enter* s cur))))
+
+(defn- enter*
+  [s cur]
   (if (and (= :clj (parse/classify s)) (parse/incomplete? s))
     (let [lines (str/split s #"\n" -1)
           closed (when (and (> (count lines) 1) (str/blank? (peek lines)))
@@ -311,6 +323,6 @@
           before (subs s 0 cur)]
       (if closed
         [:replace closed]
-        [:insert (str "\n" (when-not (:in-string? (pi/analyze before))
+        [:insert (str "\n" (when-not (:in-string? (pi/scan before (count before)))
                                (apply str (repeat (pi/indent before) \space))))]))
     :accept))

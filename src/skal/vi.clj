@@ -1,11 +1,14 @@
 (ns skal.vi
   "vi normal mode as pure steps over skal.edit's state, the keys JLine's
   vicmd map gave: motions (h l w b e W B E 0 ^ $ f F t T ; ,), operators
-  with a motion or doubled (d c y), x X D C s S r ~ p P, the ways back to
+  with a motion or doubled (d c y), = to format Clojure (== the form at the
+  cursor, by skal.parinfer/reindent), x X D C s S r ~ p P, the ways back to
   insert mode (i a I A o O) and counts. A key typed in normal mode goes to
   step with the state; a half-typed command waits in :vi."
   (:require [clojure.string :as str]
-            [skal.edit :as edit]))
+            [skal.edit :as edit]
+            [skal.parinfer :as pi]
+            [skal.parse :as parse]))
 
 (defn- line-bounds [buf cur] [(edit/line-start buf cur) (edit/line-end buf cur)])
 
@@ -100,6 +103,19 @@
   (let [{:keys [buf]} st]
     (if (>= a b) st (update st :kill (fn [k] (vec (take edit/kill-ring-size (cons (subs buf a b) k))))))))
 
+(defn- line-no [^String buf i] (count (filter #(= \newline %) (subs buf 0 i))))
+
+(defn- reformat
+  "= over lines from..to of a Clojure line: skal.parinfer/reindent, the
+  cursor on the first non-blank of line from. A command line stays as it is."
+  [st from to]
+  (if-not (= :clj (parse/classify (:buf st)))
+    st
+    (let [buf (pi/reindent (:buf st) from to)
+          ls (nth (iterate #(inc (edit/line-end buf %)) 0) from)
+          code (some #(when-not (Character/isWhitespace (at buf %)) %) (range ls (edit/line-end buf ls)))]
+      (clamp (assoc st :buf buf :cur (or code ls))))))
+
 (defn- operate
   "Operator op (d c y) over the cursor to target, inclusive or not."
   [st op [target incl?]]
@@ -108,7 +124,8 @@
     (case op
       "d" (clamp (kill st a b))
       "c" (assoc (kill st a b) :mode :insert)
-      "y" (assoc (yank-range st a b) :cur (min a cur)))))
+      "y" (assoc (yank-range st a b) :cur (min a cur))
+      "=" (reformat st (line-no (:buf st) a) (line-no (:buf st) (max a (dec b)))))))
 
 (defn- whole-line [st op]
   (let [{:keys [buf cur]} st
@@ -181,10 +198,11 @@
       (contains? #{"f" "F" "t" "T" "r"} k) (assoc-in st [:vi :find] [k])
       op
       (done (cond
+              (= k op "=") (let [[from to] (pi/form-lines (:buf st) (line-no (:buf st) (:cur st)))] (reformat st from to))
               (= k op) (reduce (fn [s _] (whole-line s op)) st (range n))
               :else (if-let [m (motion st k nil)]
                       (let [far (reduce (fn [s _] (if-let [[t] (motion s k nil)] (assoc s :cur t) (reduced s))) st (range n))]
                         (operate st op [(:cur far) (second m)]))
                       st)))
-      (contains? #{"d" "c" "y"} k) (assoc-in st [:vi :op] k)
+      (contains? #{"d" "c" "y" "="} k) (assoc-in st [:vi :op] k)
       :else (done (reduce (fn [s _] (one s k)) st (range (if (contains? #{"i" "a" "I" "A" "o" "O" "C" "S" "s"} k) 1 n)))))))

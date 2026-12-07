@@ -86,6 +86,12 @@
   [f]
   (reset! st/prompt-fn f) nil)
 
+(defn set-balanced-parens!
+  "Whether typing ( [ { or \" in a Clojure line inserts its closer, and
+  Backspace in an empty pair deletes both; on by default. (set-balanced-parens! false)"
+  [on?]
+  (reset! st/balanced-parens? (boolean on?)) nil)
+
 (defn set-prompt-symbol!
   "Sets the symbol that leads the default prompt, before the folder, such
   as \">\", \"$\" or \"🐟\"; λ by default."

@@ -178,7 +178,8 @@
   "The editor state after key, one of term/read-key's results. ctx holds
   the functions the editor calls: :step (skal.edit/step with the history),
   :vi (skal.vi/step), :clamp (skal.vi/clamp), :enter (skal.edit/enter),
-  :incomplete? (skal.parse/incomplete?), :history (the lines), :complete
+  :incomplete? (skal.parse/incomplete?), :pair and :unpair (balanced typing,
+  skal.parinfer; optional), :history (the lines), :complete
   (skal.complete/complete). A finished line has :done [:accept line],
   [:eof] or [:cancel]; :fx holds what the terminal must do first
   (:clear-screen, :edit-in-editor)."
@@ -192,7 +193,10 @@
              (= kind :eof) (assoc es :done [:eof])
              (= kind :ignore) es
              (= kind :paste) (insert es (str/replace v #"\r\n?" "\n"))
-             (= kind :text) (if normal? ((:vi ctx) es v) (insert es v))
+             (= kind :text) (cond normal? ((:vi ctx) es v)
+                                  :else (if-let [{:keys [buf cur]} (some-> (:pair ctx) (apply [(:buf es) (:cur es) v]))]
+                                          (set-text es buf cur)
+                                          (insert es v)))
              :else
              (case v
                :nothing es
@@ -204,6 +208,9 @@
                           (= :insert (first e)) (insert es (second e))
                           :else (assoc es :buf (second e) :cur (count (second e)) :done [:accept (second e)])))
                :accept (assoc es :done [:accept (:buf es)])
+               :backward-delete-char (if-let [{:keys [buf cur]} (and (not normal?) (some-> (:unpair ctx) (apply [(:buf es) (:cur es)])))]
+                                       (assoc (set-text es buf cur) :last :backward-delete-char)
+                                       ((:step ctx) es v))
                :accept-suggestion-and-run (let [s (suggestion (:buf es) ((:history ctx)))
                                                 b (str (:buf es) s)]
                                             (assoc es :buf b :cur (count b) :done [:accept b]))
