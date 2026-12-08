@@ -1,14 +1,15 @@
 const std = @import("std");
 
 /// Builds skal as a single static native aarch64 binary (`build/skal`) by
-/// embedding snabb's runtime (`../snabb/runtime/main.zig`), adding direct
+/// embedding snabb's runtime (the `snabb` package, deps/snabb), adding direct
 /// Zig natives (`skal.native`), embedding every `src/skal/*.clj` namespace,
 /// and appending a pre-booted core image so startup takes ~1 ms.
+/// sys, the posix wrappers, is virke's (github.com/doueng/virke), shared
+/// with snabb, Tern and segel. build.zig.zon names both.
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{ .default_target = .{ .abi = .musl, .cpu_model = .native } });
-    const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .ReleaseSafe });
+    const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .safe });
     const home = b.graph.environ_map.get("HOME") orelse "/";
-    const snabb_dir = b.option([]const u8, "snabb", "path to snabb repo") orelse "../snabb";
     const pcre2_dir = b.option([]const u8, "pcre2", "unpacked pcre2 source directory") orelse
         b.pathJoin(&.{ home, ".cache/snabb/src/pcre2-10.47" });
     const sqlite_dir = b.option([]const u8, "sqlite", "unpacked sqlite-autoconf source directory") orelse
@@ -17,17 +18,8 @@ pub fn build(b: *std.Build) void {
         b.pathJoin(&.{ home, ".cache/snabb/src/zlib-1.3.1" });
     const strip = b.option(bool, "strip", "strip debug info (default false)");
 
-    const snabb_mod = b.createModule(.{
-        .root_source_file = .{ .cwd_relative = b.pathJoin(&.{ snabb_dir, "runtime/main.zig" }) },
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-        .stack_protector = false,
-        .strip = strip,
-    });
-    addPcre2(b, snabb_mod, pcre2_dir);
-    addSqlite(b, snabb_mod, sqlite_dir);
-    addZlib(b, snabb_mod, zlib_dir);
+    const snabb = b.dependency("snabb", .{ .target = target, .release = optimize != .debug, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir }).module("snabb");
+    const sys = b.dependency("virke", .{ .target = target, .optimize = optimize }).module("sys");
 
     // Expose src/skal as an import root for @embedFile in native/main.zig.
     const skal_src_mod = b.createModule(.{
@@ -44,7 +36,8 @@ pub fn build(b: *std.Build) void {
         .stack_protector = false,
         .strip = strip,
         .imports = &.{
-            .{ .name = "snabb", .module = snabb_mod },
+            .{ .name = "snabb", .module = snabb },
+            .{ .name = "sys", .module = sys },
             .{ .name = "embedded", .module = skal_src_mod },
         },
     });
@@ -69,72 +62,4 @@ pub fn build(b: *std.Build) void {
         const install = b.addInstallArtifact(exe, .{ .dest_dir = .{ .override = .prefix } });
         b.getInstallStep().dependOn(&install.step);
     }
-}
-
-const pcre2_sources = [_][]const u8{
-    "pcre2_auto_possess.c",  "pcre2_chkdint.c",     "pcre2_compile.c",      "pcre2_compile_cgroup.c",
-    "pcre2_compile_class.c", "pcre2_config.c",      "pcre2_context.c",      "pcre2_extuni.c",
-    "pcre2_find_bracket.c",  "pcre2_jit_compile.c", "pcre2_maketables.c",   "pcre2_match.c",
-    "pcre2_match_data.c",    "pcre2_match_next.c",  "pcre2_newline.c",      "pcre2_ord2utf.c",
-    "pcre2_pattern_info.c",  "pcre2_script_run.c",  "pcre2_string_utils.c", "pcre2_study.c",
-    "pcre2_substring.c",     "pcre2_tables.c",      "pcre2_ucd.c",          "pcre2_valid_utf.c",
-    "pcre2_xclass.c",        "pcre2_error.c",
-};
-
-fn addSqlite(b: *std.Build, mod: *std.Build.Module, dir: []const u8) void {
-    mod.addIncludePath(.{ .cwd_relative = dir });
-    const flags = [_][]const u8{
-        "-DSQLITE_THREADSAFE=0",            "-DSQLITE_OMIT_LOAD_EXTENSION",
-        "-DSQLITE_DEFAULT_MEMSTATUS=0",     "-DSQLITE_DQS=0",
-        "-DSQLITE_SECURE_DELETE",           "-DSQLITE_ENABLE_FTS3",
-        "-DSQLITE_ENABLE_FTS3_PARENTHESIS", "-DSQLITE_ENABLE_FTS4",
-        "-DSQLITE_ENABLE_FTS5",             "-DSQLITE_ENABLE_RTREE",
-        "-DSQLITE_ENABLE_MATH_FUNCTIONS",   "-DSQLITE_ENABLE_COLUMN_METADATA",
-        "-DSQLITE_ENABLE_DBSTAT_VTAB",      "-DSQLITE_ENABLE_PERCENTILE",
-        "-DSQLITE_ENABLE_UNLOCK_NOTIFY",    "-DSQLITE_TEMP_STORE=1",
-        "-fno-sanitize=undefined",
-    };
-    mod.addCSourceFile(.{ .file = .{ .cwd_relative = b.pathJoin(&.{ dir, "sqlite3.c" }) }, .flags = &flags });
-}
-
-/// zlib's compressor and decompressor, as snabb's build.zig has them.
-const zlib_sources = [_][]const u8{ "adler32.c", "crc32.c", "deflate.c", "trees.c", "zutil.c", "inflate.c", "inftrees.c", "inffast.c" };
-
-/// Zig 0.17 has no @cImport: snabb's runtime imports the C headers it
-/// calls as modules, zlib_c and pcre2_c, translated here as snabb's own
-/// build.zig does.
-fn translateC(b: *std.Build, mod: *std.Build.Module, header: std.Build.LazyPath, include: []const std.Build.LazyPath, macros: []const [2][]const u8) *std.Build.Module {
-    const tc = b.addTranslateC(.{
-        .root_source_file = header,
-        .target = mod.resolved_target.?,
-        .optimize = mod.optimize.?,
-    });
-    for (include) |dir| tc.addIncludePath(dir);
-    for (macros) |m| tc.defineCMacro(m[0], m[1]);
-    return tc.createModule();
-}
-
-fn addZlib(b: *std.Build, mod: *std.Build.Module, dir: []const u8) void {
-    mod.addIncludePath(.{ .cwd_relative = dir });
-    mod.addImport("zlib_c", translateC(b, mod, .{ .cwd_relative = b.pathJoin(&.{ dir, "zlib.h" }) }, &.{.{ .cwd_relative = dir }}, &.{}));
-    const flags = [_][]const u8{ "-DHAVE_UNISTD_H", "-fno-sanitize=undefined" };
-    mod.addCSourceFiles(.{ .root = .{ .cwd_relative = dir }, .files = &zlib_sources, .flags = &flags });
-}
-
-fn addPcre2(b: *std.Build, mod: *std.Build.Module, dir: []const u8) void {
-    const src = b.pathJoin(&.{ dir, "src" });
-    const gen = b.addWriteFiles();
-    _ = gen.addCopyFile(.{ .cwd_relative = b.pathJoin(&.{ src, "config.h.generic" }) }, "config.h");
-    _ = gen.addCopyFile(.{ .cwd_relative = b.pathJoin(&.{ src, "pcre2.h.generic" }) }, "pcre2.h");
-    const tables = gen.addCopyFile(.{ .cwd_relative = b.pathJoin(&.{ src, "pcre2_chartables.c.dist" }) }, "pcre2_chartables.c");
-    mod.addIncludePath(gen.getDirectory());
-    mod.addIncludePath(.{ .cwd_relative = src });
-    mod.addImport("pcre2_c", translateC(b, mod, gen.getDirectory().path(b, "pcre2.h"), &.{gen.getDirectory()}, &.{ .{ "PCRE2_CODE_UNIT_WIDTH", "8" }, .{ "PCRE2_STATIC", "1" } }));
-    const flags = [_][]const u8{
-        "-DHAVE_CONFIG_H",         "-DPCRE2_CODE_UNIT_WIDTH=8", "-DSUPPORT_UNICODE",
-        "-DSUPPORT_JIT",           "-DPCRE2_STATIC",            "-DHAVE_MEMMOVE",
-        "-fno-sanitize=undefined",
-    };
-    mod.addCSourceFiles(.{ .root = .{ .cwd_relative = src }, .files = &pcre2_sources, .flags = &flags });
-    mod.addCSourceFile(.{ .file = tables, .flags = &flags });
 }

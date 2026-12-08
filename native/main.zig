@@ -4,7 +4,7 @@
 //! time (--dump-image) and exposes direct Zig natives in `skal.native` for
 //! /proc process inspection, terminal size ioctl, and embedded keymap.edn.
 const std = @import("std");
-const sys = @import("sys.zig");
+const sys = @import("sys");
 const posix = std.posix;
 const snabb = @import("snabb");
 const embedded = @import("embedded");

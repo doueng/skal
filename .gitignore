@@ -6,3 +6,6 @@ zig-out/
 build/
 # Your own paths for the checks (see local.example.edn).
 local.edn
+zig-pkg/
+# deps/snabb: a link to a snabb checkout
+/deps
