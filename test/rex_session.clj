@@ -53,11 +53,15 @@
   ;; History, oldest first as skal writes it: \n is a newline in the line.
   (fs/create-dirs (str home "/data/skal"))
   (fs/create-dirs (str home "/work"))
+  ;; Balanced typing (T351) would make (+  into (+ ) with the cursor inside,
+  ;; where no suggestion shows; these goldens are about the suggestion.
+  (fs/create-dirs (str home "/config/skal"))
+  (spit (str home "/config/skal/init.clj") "(set-balanced-parens! false)\n")
   (spit (str home "/data/skal/history")
         (str "1:rex sessions\n2:rex server status\\n\n3:rex server status\\n\n"
              "4:(+ 1\\n   2)\n5:rex session\n"))
   {:name "suggestion" :cmd skal :cwd (str home "/work") :size [80 12] :golden (str root "/test/rex/golden")
-   :env {"HOME" home "XDG_DATA_HOME" (str home "/data") "XDG_CONFIG_HOME" (str home "/none")}
+   :env {"HOME" home "XDG_DATA_HOME" (str home "/data") "XDG_CONFIG_HOME" (str home "/config")}
    :steps [[:screen "λ"] [:raw] [:expect "start"]
            [:type "rex ser"] [:expect "rex-ser"]
            [:type "v"] [:expect "rex-serv"]
