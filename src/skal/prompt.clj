@@ -44,13 +44,6 @@
     (print (str "\u001b[?25l" p))
     (flush)))
 
-(defn- strip-ansi [s] (str/replace s #"\u001b\[[0-9;?]*[ -/]*[@-~]" ""))
-
-(defn- cols
-  "Terminal columns of s: wide characters (emoji, CJK) take two, combining
-  marks none."
-  [s]
-  (width/display-width (strip-ansi s)))
 
 (defn erase-code
   "The escape codes that move from the end of printed prompt p back to its
@@ -59,7 +52,7 @@
   [p width]
   (let [width (max 1 width)
         rows (reduce + (for [line (str/split p #"\n" -1)]
-                         (max 1 (quot (+ (cols line) (dec width)) width))))
+                         (max 1 (quot (+ (width/display-width line) (dec width)) width))))
         up (dec rows)]
     (str "\r" (when (pos? up) (str "\u001b[" up "A")) "\u001b[J")))
 

@@ -8,7 +8,8 @@
   in verify/quint/editor.qnt describes the same machine."
   (:require [clojure.string :as str]
             [skal.parse :as parse]
-            [skal.parinfer :as pi]))
+            [skal.parinfer :as pi]
+            [skal.width :as width]))
 
 (def kill-ring-size 10)
 
@@ -223,8 +224,8 @@
     (case action
       :beginning-of-line (assoc st :cur (line-start buf cur))
       :end-of-line (assoc st :cur (line-end buf cur))
-      :backward-char (assoc st :cur (max 0 (dec cur)))
-      :forward-char (assoc st :cur (min n (inc cur)))
+      :backward-char (assoc st :cur (width/prev-boundary buf cur))
+      :forward-char (assoc st :cur (width/next-boundary buf cur))
       :backward-word (assoc st :cur (word-back buf cur))
       :forward-word (assoc st :cur (word-forward buf cur))
       :backward-kill-word (kill-range st (path-back buf cur) cur :back)
@@ -243,8 +244,10 @@
                     (assoc st :buf (str (subs buf 0 start) t (subs buf end)) :cur (+ start (count t))
                            :yank {:start start :end (+ start (count t)) :idx i}))
                   st)
-      :delete-char (if (< cur n) (assoc st :buf (str (subs buf 0 cur) (subs buf (inc cur)))) st)
-      :backward-delete-char (if (pos? cur) (assoc st :buf (str (subs buf 0 (dec cur)) (subs buf cur)) :cur (dec cur)) st)
+      :delete-char (if (< cur n) (assoc st :buf (str (subs buf 0 cur) (subs buf (width/next-boundary buf cur)))) st)
+      :backward-delete-char (if (pos? cur)
+                              (let [a (width/prev-boundary buf cur)] (assoc st :buf (str (subs buf 0 a) (subs buf cur)) :cur a))
+                              st)
       :delete-or-exit (if (zero? n) (assoc st :signal :eof) (step* st :delete-char {}))
       :cancel (assoc st :buf "" :cur 0 :signal :cancel)
       :insert-newline (assoc st :buf (str (subs buf 0 cur) "\n" (subs buf cur)) :cur (inc cur))

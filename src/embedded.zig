@@ -1,10 +1,12 @@
 //! Embedded skal Clojure sources and keymap resource for the static binary.
 pub const keymap_edn = @embedFile("skal/keymap.edn");
+pub const width_table = @embedFile("skal/width_table.clj");
 
 pub const Lib = struct { name: []const u8, src: []const u8 };
 
 pub const libs = [_]Lib{
     .{ .name = "skal.state", .src = @embedFile("skal/state.clj") },
+    .{ .name = "skal.width-table", .src = @embedFile("skal/width_table.clj") },
     .{ .name = "skal.width", .src = @embedFile("skal/width.clj") },
     .{ .name = "skal.posix", .src = @embedFile("skal/posix.clj") },
     .{ .name = "skal.term", .src = @embedFile("skal/term.clj") },
@@ -21,6 +23,7 @@ pub const libs = [_]Lib{
     .{ .name = "skal.builtins", .src = @embedFile("skal/builtins.clj") },
     .{ .name = "skal.programs", .src = @embedFile("skal/programs.clj") },
     .{ .name = "skal.exec", .src = @embedFile("skal/exec.clj") },
+    .{ .name = "skal.programs", .src = @embedFile("skal/programs.clj") },
     .{ .name = "skal.complete", .src = @embedFile("skal/complete.clj") },
     .{ .name = "skal.highlight", .src = @embedFile("skal/highlight.clj") },
     .{ .name = "skal.preview", .src = @embedFile("skal/preview.clj") },

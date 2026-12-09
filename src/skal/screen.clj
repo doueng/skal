@@ -9,9 +9,7 @@
 
 (def esc "\u001b")
 
-(defn strip-ansi [s] (str/replace s #"\u001b\[[0-9;?]*[ -/]*[@-~]" ""))
-
-(defn- cols [s] (width/display-width (strip-ansi s)))
+(def ^:private cols width/display-width)
 
 (defn- shown
   "How a buffer character is drawn: a tab as a space, other controls as ^X."

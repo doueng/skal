@@ -1,6 +1,7 @@
 //! skal's direct Zig natives in `skal.native`: /proc process inspection,
-//! the terminal size ioctl and the embedded keymap.edn. native/main.zig
-//! registers them for skal, bench/main.zig for the benchmarks.
+//! the terminal size ioctl, the embedded keymap.edn, and skal.width's
+//! display-width and cut (native/width.zig). native/main.zig registers them
+//! for skal, bench/main.zig for the benchmarks.
 const std = @import("std");
 const sys = @import("sys");
 const posix = std.posix;
@@ -9,6 +10,8 @@ const embedded = @import("embedded");
 const api = snabb.api;
 const Value = api.value.Value;
 const E = api.err.Error;
+/// Display width as Ghostty draws it; bench/main.zig checks it against skal.width.
+pub const width = @import("width.zig");
 
 // ---------------------------------------------------------------- native functions
 
@@ -138,12 +141,30 @@ fn procInfoF(args: []Value) E!Value {
     }, false);
 }
 
+/// (skal.native/display-width s): columns s takes on a terminal (native/width.zig).
+fn displayWidthF(args: []Value) E!Value {
+    if (args.len != 1) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/display-width", .{args.len});
+    if (!args[0].is(.string)) return api.err.throwf(.IllegalArgumentException, "display-width takes a string", .{});
+    return Value.makeFix(@intCast(width.displayWidth(api.str.bytesOf(args[0]))));
+}
+
+/// (skal.native/cut s cols): the longest start of s that fits in cols columns.
+fn cutF(args: []Value) E!Value {
+    if (args.len != 2) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/cut", .{args.len});
+    if (!args[0].is(.string) or !args[1].isFix()) return api.err.throwf(.IllegalArgumentException, "cut takes a string and a number", .{});
+    const b = api.str.bytesOf(args[0]);
+    const n = width.cutBytes(b, @intCast(@max(0, args[1].fix())));
+    return if (n == b.len) args[0] else api.str.fromBytes(b[0..n]);
+}
+
 /// Defines the natives in the skal.native namespace.
 pub fn register() !void {
     const native_ns = try api.ns.findOrCreateNs(try api.ns.intern(null, "skal.native"));
     _ = try api.ns.defNative(native_ns, "keymap-edn", try api.builtins.makeNative("skal.native/keymap-edn", keymapEdnF));
     _ = try api.ns.defNative(native_ns, "term-size", try api.builtins.makeNative("skal.native/term-size", termSizeF));
     _ = try api.ns.defNative(native_ns, "proc-info", try api.builtins.makeNative("skal.native/proc-info", procInfoF));
+    _ = try api.ns.defNative(native_ns, "display-width", try api.builtins.makeNative("skal.native/display-width", displayWidthF));
+    _ = try api.ns.defNative(native_ns, "cut", try api.builtins.makeNative("skal.native/cut", cutF));
 }
 
 /// Every embedded skal namespace, for snabb.embed's libs.

@@ -3,7 +3,7 @@
 //! Pre-loads all core skal namespaces into the appended core image at build
 //! time (--dump-image) and exposes direct Zig natives in `skal.native`
 //! (native/natives.zig) for /proc process inspection, terminal size ioctl,
-//! and embedded keymap.edn.
+//! embedded keymap.edn, and skal.width's display-width and cut.
 const std = @import("std");
 const snabb = @import("snabb");
 const natives = @import("natives.zig");
@@ -17,6 +17,7 @@ const Value = api.value.Value;
 /// skal_libs (zero disk I/O) and load from memory on first use.
 const preload_nss = [_][]const u8{
     "skal.state",
+    "skal.width-table",
     "skal.width",
     "skal.term",
     "skal.screen",

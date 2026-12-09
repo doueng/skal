@@ -86,7 +86,17 @@ pub fn build(b: *std.Build) void {
     });
 
     // deps/snabb until snabb is a pinned package too.
-    b.step("test", "that skal reaches into no other project").dependOn(@import("virke").guard(b, virke, &.{"deps/snabb"}));
+    const test_step = b.step("test", "that skal reaches into no other project, and native/width.zig's tests");
+    test_step.dependOn(@import("virke").guard(b, virke, &.{"deps/snabb"}));
+
+    // native/width.zig's own tests run in zig build test.
+    const width_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("native/width.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "embedded", .module = skal_src_mod }},
+    }) });
+    test_step.dependOn(&b.addRunArtifact(width_tests).step);
 
     if (b.option(bool, "image", "append pre-booted skal core image (default true)") orelse true) {
         const dump = b.addRunArtifact(exe);

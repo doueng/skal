@@ -5,6 +5,9 @@
 # (bench/budgets.edn). QUICK=1 runs fewer benchmark rounds.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
+# Zig keeps its own cache (musl, compiler_rt, snabb's C libraries): minutes
+# to rebuild, and nothing of the shell's.
+export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zig}
 # Sessions and benchmarks write history here, not into yours.
 export XDG_DATA_HOME=$(mktemp -d)
 export XDG_CACHE_HOME=$XDG_DATA_HOME/cache
@@ -18,11 +21,23 @@ echo '== native build reaches into no other project (virke-guard)'
 if [ ! -e deps/snabb ] && [ -d ../snabb ]; then mkdir -p deps && ln -sfn "$PWD/../snabb" deps/snabb; fi
 if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
   guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig build test
-  # bench/main.zig on a P-core on snabb's runtime: no case regresses against
-  # bench/baseline.json (~2 s). A deliberate change:
-  # zig build bench -- --save-baseline.
-  echo '== microbenchmarks (zig build check-allocations, zig build perf)'
-  guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- sh -c 'zig build check-allocations && zig build perf'
+  echo '== microbenchmarks on snabb (bench/main.zig): no allocation where none is allowed, no regression'
+  # Instructions and allocations per op against bench/baseline.json (zig build
+  # bench -- --save-baseline after a change meant to move them); QUICK skips
+  # the regression gate. Before measuring, bench/main.zig checks that
+  # native/width.zig and skal.width's Clojure agree on 5000 random strings.
+  # Then skal.width's own budget: a line of ASCII and a prompt seen before
+  # take under 1 us, natively (build/skal) and in Clojure (snabb-bb).
+  if [ -n "${QUICK:-}" ]; then steps=check-allocations; else steps='check-allocations perf'; fi
+  guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig build $steps
+  bb -e '(let [rs (-> (slurp (str (or (System/getenv "XDG_STATE_HOME") (str (System/getProperty "user.home") "/.local/state")) "/virke/bench/skal/latest.json"))
+                      cheshire.core/parse-string (get "results"))
+               over (for [n ["width/ascii-60" "width/prompt-lambda-60" "clj-width/ascii-60" "clj-width/prompt-lambda-60"]
+                          :let [r (some #(when (= n (get % "name")) %) rs)]
+                          :when (or (nil? r) (>= (get r "median") 1000))]
+                      n)]
+           (when (seq over) (println "over the 1 us budget, or not measured:" over) (System/exit 1))
+           (println "skal.width under 1 us"))'
 else echo 'SKIPPED: needs guix and deps/snabb'; fi
 
 echo '== terminal session (job control)'
@@ -67,6 +82,13 @@ echo '== balanced parens and ='
 # deletes an empty pair, a paste stays as pasted, and == in normal mode
 # formats the form at the cursor (test/vt.py reads the screen).
 python3 -I test/paren_session.py
+
+echo '== wide text: the cursor where Ghostty draws'
+# CJK, emoji ZWJ sequences, flags, keycaps and Indic conjuncts typed in a
+# pty, replayed through libghostty-vt: the cursor ends just after the text
+# and each Left lands on a character's first cell. Exit 2: no libghostty-vt.
+status=0; python3 -I test/width_session.py || status=$?
+if [ $status = 2 ]; then echo 'skip: no libghostty-vt (guix build libghostty-vt)'; elif [ $status != 0 ]; then exit $status; fi
 
 echo '== keys (fish defaults, Rex encodings, bracketed paste, Ctrl+X Ctrl+E)'
 # Ctrl+W, Ctrl+A, Alt+F, Ctrl+E, Ctrl+Y, Alt+., Ctrl+U, Alt+B, Ctrl+K, Shift+Enter

@@ -1,42 +1,44 @@
 {:budgets
  ({:budget :prompt-ms,
-   :value 4.05,
-   :limit 39.599999999999994,
+   :value 12.73,
+   :limit 233.07272727272726,
    :ok true}
-  {:budget :ready-ms, :value 10.7, :limit 39.599999999999994, :ok true}
-  {:budget :echo-ms, :value 1.07, :limit 5, :ok true}
+  {:budget :ready-ms,
+   :value 35.05,
+   :limit 233.07272727272726,
+   :ok true}
+  {:budget :echo-ms, :value 0.81, :limit 5, :ok true}
   {:budget :start-c-ms,
-   :value 13.061548,
-   :limit 59.39999999999999,
+   :value 47.156421,
+   :limit 349.60909090909087,
    :ok true}
   {:budget :ls-pipeline,
-   :value 491.15272400000003,
-   :limit 272.46823,
-   :ok false,
-   :gap
-   "ls stats 47000 files: bb's pmap uses several cores, snabb's fibers one, and each interop call costs about 1 us"}
+   :value 239.271172,
+   :limit 462.358216,
+   :ok true}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
  :program-pipe
- {:skal 109.05614800000001, :fish 120.71985600000002, :nu 104.485596},
- :date "2026-12-03",
- :ready {:skal 11.45, :fish 73.49},
+ {:skal 229.65659000000002,
+  :fish 232.68669300000002,
+  :nu 260.83630600000004},
+ :date "2026-12-09",
+ :ready {:skal 44.57, :fish 89.0},
  :ps-pipeline
- {:skal 54.08231500000001, :fish 37.086615, :nu 195.61419200000003},
- :start-c {:skal 13.061548, :fish 21.12143, :nu 10.623651},
+ {:skal 106.33142500000001, :fish 58.340291, :nu 194.763594},
+ :start-c {:skal 47.156421, :fish 38.41506700000001, :nu 32.786068},
  :lines-into-clojure
- {:skal 336.8142,
-  :fish 84.82458700000001,
-  :nu 72.00061600000001,
-  :bb 229.62342200000003},
+ {:skal 318.30066700000003,
+  :fish 175.133861,
+  :nu 212.66370700000002,
+  :bb 319.44941600000004},
  :ps-take-5-reads 5,
- :where-pipeline {:skal 510.94921300000004, :nu 281.783657},
- :prompt {:skal 4.05, :fish 73.49},
- :echo {:skal 1.07, :fish 0.64},
- :du {:skal 130.135702, :fish 73.94919100000001, :nu 57.06953},
+ :where-pipeline {:skal 215.04463600000003, :nu 778.8820440000001},
+ :prompt {:skal 12.73, :fish 89.0},
+ :echo {:skal 0.81, :fish 0.79},
+ :du {:skal 70.432743, :fish 49.017718, :nu 40.085573},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:skal 10.7, :fish 54.12},
- :git-status
- {:skal 17.45823, :fish 29.973708000000002, :nu 14.927376},
- :prompt-p25 {:skal 3.21, :fish 54.12},
+ :ready-p25 {:skal 35.05, :fish 85.46},
+ :git-status {:skal 57.505152, :fish 48.953634, :nu 41.04612100000001},
+ :prompt-p25 {:skal 11.34, :fish 85.46},
  :ls-pipeline
- {:skal 491.15272400000003, :fish 220.105749, :nu 272.46823}}
+ {:skal 239.271172, :fish 341.51919000000004, :nu 462.358216}}
