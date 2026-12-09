@@ -11,18 +11,28 @@
 
 (defonce ^:private exe-cache (atom nil))
 
+(defn- path-stamp
+  "What the program names on PATH depend on: each directory's real path (a
+  profile's bin moves to a new store directory, whose mtime is always 1) and
+  mtime (adding or removing a file changes it)."
+  [dirs]
+  (mapv (fn [^String d] (let [f (java.io.File. d)]
+                          (when (.isDirectory f) [(.getCanonicalPath f) (.lastModified f)])))
+        dirs))
+
 (defn executables
-  "Names of the programs on PATH (cached per PATH)."
+  "Names of the programs on PATH, cached until a PATH directory changes (T376)."
   []
-  (let [path (get @st/env "PATH" "")]
-    (if (= path (first @exe-cache))
+  (let [dirs (str/split (get @st/env "PATH" "") #":")
+        stamp (path-stamp dirs)]
+    (if (= stamp (first @exe-cache))
       (second @exe-cache)
       (let [names (into (sorted-set)
                         (mapcat (fn [d] (let [f (java.io.File. ^String d)]
                                           (when (.isDirectory f)
                                             (for [^java.io.File x (.listFiles f) :when (.canExecute x)] (.getName x))))))
-                        (str/split path #":"))]
-        (reset! exe-cache [path names])
+                        dirs)]
+        (reset! exe-cache [stamp names])
         names))))
 
 (defn command-names []

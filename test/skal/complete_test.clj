@@ -1,6 +1,9 @@
 (ns skal.complete-test
-  (:require [clojure.test :refer [deftest is]]
-            [skal.complete :as c]))
+  (:require [babashka.fs :as fs]
+            [clojure.test :refer [deftest is]]
+            [skal.complete :as c]
+            [skal.exec :as ex]
+            [skal.state :as st]))
 
 (defn- vals-at [line word] (map :value (c/candidates line (count line) word)))
 
@@ -17,3 +20,26 @@
   (is (= ["post" "put" "patch"] (vals-at "http p" "p")))
   (is (= ["edn"] (vals-at "to e" "e")))
   (is (every? #(.endsWith ^String % "/") (vals-at "cd " "")) "cd offers folders only"))
+
+(deftest programs-added-to-path-later
+  ;; A name looked up while missing, then added to a PATH directory, as when
+  ;; stow links a new script into ~/.local/bin, runs and completes (T376).
+  (let [dir (str (fs/create-temp-dir {:prefix "skal-path-"}))
+        f (str dir "/skal-later-prog")
+        old @st/env]
+    (try
+      (swap! st/env assoc "PATH" (str dir ":" (get old "PATH" "")))
+      (is (nil? (ex/which "skal-later-prog")))
+      (is (not (contains? (c/executables) "skal-later-prog")))
+      (spit f "#!/bin/sh\n")
+      (fs/set-posix-file-permissions f "rwxr-xr-x")
+      ;; A directory's mtime has a resolution of a second or finer; make the
+      ;; change visible however coarse it is.
+      (fs/set-last-modified-time dir (java.nio.file.attribute.FileTime/fromMillis (+ 2000 (System/currentTimeMillis))))
+      (is (= f (ex/which "skal-later-prog")))
+      (is (contains? (c/executables) "skal-later-prog"))
+      (fs/delete f)
+      (fs/set-last-modified-time dir (java.nio.file.attribute.FileTime/fromMillis (+ 4000 (System/currentTimeMillis))))
+      (is (nil? (ex/which "skal-later-prog")) "nor stays after it is removed")
+      (is (not (contains? (c/executables) "skal-later-prog")))
+      (finally (reset! st/env old) (fs/delete-tree dir)))))

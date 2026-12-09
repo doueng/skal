@@ -119,24 +119,17 @@
 
 ;; ------------------------------------------------------------ command lookup
 
-(defonce ^:private path-cache (atom {}))
-
 (defn which
-  "Absolute path of an executable named cmd on PATH, or nil."
+  "Absolute path of an executable named cmd on PATH, or nil. Looked up each
+  time, never cached: a program added to or removed from a PATH directory, as
+  when stow links a new script into ~/.local/bin, counts at once (T376). A
+  lookup is a stat per PATH directory."
   [cmd]
   (if (str/includes? cmd "/")
     (let [p (st/resolve-path cmd)] (when (and (fs/executable? p) (not (fs/directory? p))) p))
-    (let [path (get @st/env "PATH" "")
-          k [path cmd]]
-      (if-let [hit (find @path-cache k)]
-        (val hit)
-        (let [r (some (fn [d] (let [f (str d "/" cmd)]
-                                (when (and (fs/executable? f) (not (fs/directory? f))) f)))
-                      (str/split path #":"))]
-          (swap! path-cache assoc k r)
-          r)))))
-
-(defn clear-path-cache! [] (reset! path-cache {}))
+    (some (fn [d] (let [f (str d "/" cmd)]
+                    (when (and (fs/executable? f) (not (fs/directory? f))) f)))
+          (str/split (get @st/env "PATH" "") #":"))))
 
 (def shell-builtins
   "Commands that must run inside the shell itself."
@@ -855,7 +848,6 @@
     "bg" (do (bg! args) nil)
     "export" (do (doseq [a args :let [[k v] (str/split a #"=" 2)]]
                    (swap! st/env assoc k (or v (get @st/env k ""))))
-                 (when (some #(= "PATH" (first (str/split % #"="))) args) (clear-path-cache!))
                  nil)
     "unset" (do (swap! st/env #(apply dissoc % args)) nil)
     "alias" (if (empty? args)
