@@ -6,8 +6,10 @@
 ;; Both start budgets scale with the machine's load: by fish's prompt p25 in
 ;; the same run over :fish-prompt-p25-idle, fish's on an idle laptop when the
 ;; budgets were set, never below 1. Other work on the machine stretches
-;; every start alike, so this checks skal's own cost.
-{:fish-prompt-p25-idle 41
+;; every start alike, so this checks skal's own cost. fish draws the
+;; one-line prompt bench.clj gives it, not a config's (11 ms; 41 with
+;; the old fish config).
+{:fish-prompt-p25-idle 11
  :prompt-ms 30
  :ready-ms 30
  :echo-ms 5

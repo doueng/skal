@@ -14,22 +14,29 @@
 (def check? (not (some #{"--no-check"} *command-line-args*)))
 (def skal (str "bb -cp " root "/src -m skal.main"))
 
-(defn find-nu []
-  (or (System/getenv "SKAL_BENCH_NU")
-      (some-> (p/sh "sh" "-c" "command -v nu") :out str/trim not-empty)
-      (let [cache (str root "/bench/.nu-path")]
+(defn find-program
+  "The path of program: from env var, on PATH, else from Guix package
+  (its path kept in bench/.<program>-path)."
+  [program env-var package]
+  (or (System/getenv env-var)
+      (some-> (p/sh "sh" "-c" (str "command -v " program)) :out str/trim not-empty)
+      (let [cache (str root "/bench/." program "-path")]
         (or (when (fs/exists? cache) (let [p (str/trim (slurp cache))] (when (fs/exists? p) p)))
-            (let [r (p/sh "guix" "shell" "nushell" "--" "sh" "-c" "command -v nu")]
+            (let [r (p/sh "guix" "shell" package "--" "sh" "-c" (str "command -v " program))]
               (when (zero? (:exit r))
                 (let [p (str/trim (:out r))] (spit cache p) p)))))))
 
-(def nu (find-nu))
+(def nu (find-program "nu" "SKAL_BENCH_NU" "nushell"))
+(def fish (or (find-program "fish" "SKAL_BENCH_FISH" "fish") (throw (ex-info "bench: no fish" {}))))
+;; fish in a pty draws skal's prompt marker, whatever its config says.
+(def hyperfine-bin (or (find-program "hyperfine" "SKAL_BENCH_HYPERFINE" "hyperfine") (throw (ex-info "bench: no hyperfine" {}))))
+(def fish-pty [fish "-C" "set -g fish_greeting; function fish_prompt; printf '\\u00a0  '; end"])
 
 (defn hyperfine
   "Median ms of each command, by name."
   [cmds & {:keys [runs] :or {runs (if quick? 5 15)}}]
   (let [f (str (fs/create-temp-file {:suffix ".json"}))
-        args (concat ["hyperfine" "-N" "-w" "2" "-r" (str runs) "--export-json" f]
+        args (concat [hyperfine-bin "-N" "-w" "2" "-r" (str runs) "--export-json" f]
                      (mapcat (fn [[n c]] ["-n" (name n) c]) cmds))
         r (apply p/sh args)]
     (when-not (zero? (:exit r)) (throw (ex-info "hyperfine failed" {:err (:err r)})))
@@ -62,20 +69,20 @@
 
 (defn run []
   (let [cl (str/split skal #" ")
-        start (hyperfine (cond-> {:skal (str skal " -c 'echo hi'") :fish "fish -c 'echo hi'"}
+        start (hyperfine (cond-> {:skal (str skal " -c 'echo hi'") :fish (str fish " -c 'echo hi'")}
                            nu (assoc :nu (str nu " -c 'echo hi'"))))
         ls (hyperfine (cond-> {:skal (str skal " -c 'ls " store " | (filter #(> (:size %) 10240)) | (sort-by :size) | reverse | (count)'")
-                               :fish (str "fish -c 'ls -l " store " | awk \"\\$5 > 10240\" | sort -k5 -n -r | count'")}
+                               :fish (str fish " -c 'ls -l " store " | awk \"\\$5 > 10240\" | sort -k5 -n -r | count'")}
                         nu (assoc :nu (str nu " -c 'ls " store " | where size > 10kb | sort-by size | reverse | length'")))
                       :runs (if quick? 3 7))
         ps (hyperfine (cond-> {:skal (str skal " -c 'ps | (filter #(> (:mem %) 50000000)) | (sort-by :mem) | (count)'")
-                               :fish "fish -c 'ps -eo rss= | awk \"\\$1 > 48828\" | sort -n | count'"}
+                               :fish (str fish " -c 'ps -eo rss= | awk \"\\$1 > 48828\" | sort -n | count'")}
                         nu (assoc :nu (str nu " -c 'ps | where mem > 50mb | sort-by mem | length'"))))
         pipe (hyperfine (cond-> {:skal (str skal " -c 'seq 1 3000000 | grep 7 | wc -l'")
-                                 :fish "fish -c 'seq 1 3000000 | grep 7 | wc -l'"}
+                                 :fish (str fish " -c 'seq 1 3000000 | grep 7 | wc -l'")}
                           nu (assoc :nu (str nu " -c '^seq 1 3000000 | ^grep 7 | ^wc -l'"))))
         lines (hyperfine (cond-> {:skal (str skal " -c 'seq 1 1000000 | (count)'")
-                                  :fish "fish -c 'seq 1 1000000 | count'"}
+                                  :fish (str fish " -c 'seq 1 1000000 | count'")}
                            nu (assoc :nu (str nu " -c '^seq 1 1000000 | lines | length'"))
                            ;; The floor: bb alone counting the lines, the same GC.
                            true (assoc :bb "sh -c 'seq 1 1000000 | bb -e \"(count (line-seq (java.io.BufferedReader. *in*)))\"'")))
@@ -85,16 +92,16 @@
         ;; The tree du walks: :bench-du-dir in local.edn, else this repo.
         tree (or (:bench-du-dir (try (edn/read-string (slurp (str root "/local.edn"))) (catch Exception _ nil))) root)
         du (hyperfine (cond-> {:skal (str skal " -c 'du " tree " | (map :size) | (reduce +)'")
-                               :fish (str "fish -c 'du -sb " tree "'")}
+                               :fish (str fish " -c 'du -sb " tree "'")}
                         nu (assoc :nu (str nu " -c 'du " tree " | get apparent'")))
                       :runs (if quick? 3 7))
         gst (hyperfine (cond-> {:skal (str skal " -c 'cd " root "; git-status | (count)'")
-                                :fish (str "fish -c 'cd " root "; git status --porcelain | count; true'")}
+                                :fish (str fish " -c 'cd " root "; git status --porcelain | count; true'")}
                          nu (assoc :nu (str nu " -c 'cd " root "; git status --porcelain | lines | length'"))))
         ;; Interleaved, so skal and fish see the same load.
         [pc pf rc] (let [xs (vec (for [_ (range (if quick? 7 15))]
                                    [(:prompt_ms (pty "prompt" marker cl))
-                                    (:prompt_ms (pty "prompt" marker ["fish"]))
+                                    (:prompt_ms (pty "prompt" marker fish-pty))
                                     (:ready_ms (pty "ready" marker cl))]))
                          q (fn [i] (let [s (vec (sort (map #(nth % i) xs)))]
                                      {:median (s (quot (count s) 2)) :p25 (s (quot (count s) 4))}))]
@@ -104,7 +111,7 @@
         ;; fish draws its prompt with its editor ready, so its ready is its prompt.
         ready {:skal (:median rc) :fish (:median pf)}
         ready-p25 {:skal (:p25 rc) :fish (:p25 pf)}
-        echo {:skal (:echo_ms_median (pty "echo" marker cl)) :fish (:echo_ms_median (pty "echo" marker ["fish"]))}
+        echo {:skal (:echo_ms_median (pty "echo" marker cl)) :fish (:echo_ms_median (pty "echo" marker fish-pty))}
         reads (let [r (p/sh "bb" "-cp" (str root "/src") "-e" "(require 'skal.builtins) (doall (take 5 (skal.builtins/ps))) (print @skal.builtins/proc-reads)")]
                 (parse-long (str/trim (:out r))))]
     {:date (str (java.time.LocalDate/now)) :nu (some-> nu fs/parent fs/parent str)
