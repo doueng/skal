@@ -38,7 +38,7 @@
 (defn- command-names []
   (concat (keys @st/commands) (keys @st/aliases)
           @(requiring-resolve 'skal.exec/shell-builtins)
-          ((requiring-resolve 'skal.complete/executables))))
+          ((requiring-resolve 'skal.programs/names))))
 
 (defn- symbol-names []
   (let [u (the-ns 'user)]

@@ -12,6 +12,7 @@
             [clojure.string :as str]
             [skal.parse :as parse]
             [skal.posix :as px]
+            [skal.programs :as programs]
             [skal.state :as st]
             [skal.value :as value])
   (:import [java.io FileInputStream FileOutputStream]))
@@ -120,16 +121,13 @@
 ;; ------------------------------------------------------------ command lookup
 
 (defn which
-  "Absolute path of an executable named cmd on PATH, or nil. Looked up each
-  time, never cached: a program added to or removed from a PATH directory, as
-  when stow links a new script into ~/.local/bin, counts at once (T376). A
-  lookup is a stat per PATH directory."
-  [cmd]
-  (if (str/includes? cmd "/")
-    (let [p (st/resolve-path cmd)] (when (and (fs/executable? p) (not (fs/directory? p))) p))
-    (some (fn [d] (let [f (str d "/" cmd)]
-                    (when (and (fs/executable? f) (not (fs/directory? f))) f)))
-          (str/split (get @st/env "PATH" "") #":"))))
+  "Absolute path of an executable named cmd on PATH, or nil, from
+  skal.programs' cache (T383); fresh reads the disk, as running does."
+  ([cmd] (which cmd false))
+  ([cmd fresh]
+   (if (str/includes? cmd "/")
+     (let [p (st/resolve-path cmd)] (when (and (fs/executable? p) (not (fs/directory? p))) p))
+     (programs/lookup cmd fresh))))
 
 (def shell-builtins
   "Commands that must run inside the shell itself."
@@ -159,15 +157,17 @@
   (values-in?, the stage before is Clojure or a data command) a Clojure
   function other than clojure.core's comes before a program of the same
   name, so ps | top 5 :mem and ls | sum :size use skal's top and sum, not
-  /bin/top and /bin/sum, while [{:a 1}] | cat still runs cat."
+  /bin/top and /bin/sum, while [{:a 1}] | cat still runs cat. fresh, when
+  running, looks programs up on the disk rather than in the cache."
   ([name] (resolve-command name false))
-  ([name values-in?]
+  ([name values-in?] (resolve-command name values-in? false))
+  ([name values-in? fresh]
    (cond
-     (str/starts-with? name "^") (let [n (subs name 1)] {:kind :external :name n :path (which n)})
+     (str/starts-with? name "^") (let [n (subs name 1)] {:kind :external :name n :path (which n fresh)})
      (or (shell-builtins name) (dirs/dots name)) {:kind :shell :name name}
      (contains? @st/commands name) {:kind :command :name name :sym (get @st/commands name)}
      :else (let [v (when values-in? (user-fn name true))
-                 p (when-not v (which name))
+                 p (when-not v (which name fresh))
                  v (or v (when-not p (user-fn name)))]
              (cond v {:kind :clj-fn :name name :var v}
                    p {:kind :external :name name :path p}
@@ -543,7 +543,8 @@
                  :f (fn [cell] (let [in (take-input! cell)]
                                  (if (and (sequential? in) (map? (first in))) (map getter in) (getter in))))}))
            (let [r (resolve-command (first argv) (or (contains? #{:clj :shell} (:run prev))
-                                                     (boolean (:flat-out prev))))]
+                                                     (boolean (:flat-out prev)))
+                                     true)]
              (case (:kind r)
                :external (let [av (into [(or (:path r) (:name r))] (rest argv))]
                            {:run :ext :argv av :env assigns :redirs redirs

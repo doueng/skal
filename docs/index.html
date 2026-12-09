@@ -149,6 +149,7 @@ complete.clj</code></pre>
 0  ls       command   skal.builtins/ls
 1  git      program   …/bin/git
 2  reverse  function  clojure.core/reverse</code></pre>
+<p>Programs are looked up once and remembered, as bash's <code>hash</code> does. A program that a later <code>make</code> or Guix profile switch adds still counts at once, because skal checks each PATH folder's real path and mtime. <code>hash</code> lists what skal remembers, and <code>hash -r</code> forgets it.</p>
 <p>A typo gets pointed at, with close names:</p>
 <pre><code>lss</code></pre>
 <pre class=out><code>error: lss: command not found

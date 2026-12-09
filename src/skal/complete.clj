@@ -5,39 +5,14 @@
   (:require [clojure.string :as str]
             [skal.exec :as exec]
             [skal.parse :as parse]
+            [skal.programs :as programs]
             [skal.state :as st]))
 
 ;; ------------------------------------------------------------ candidates
 
-(defonce ^:private exe-cache (atom nil))
-
-(defn- path-stamp
-  "What the program names on PATH depend on: each directory's real path (a
-  profile's bin moves to a new store directory, whose mtime is always 1) and
-  mtime (adding or removing a file changes it)."
-  [dirs]
-  (mapv (fn [^String d] (let [f (java.io.File. d)]
-                          (when (.isDirectory f) [(.getCanonicalPath f) (.lastModified f)])))
-        dirs))
-
-(defn executables
-  "Names of the programs on PATH, cached until a PATH directory changes (T376)."
-  []
-  (let [dirs (str/split (get @st/env "PATH" "") #":")
-        stamp (path-stamp dirs)]
-    (if (= stamp (first @exe-cache))
-      (second @exe-cache)
-      (let [names (into (sorted-set)
-                        (mapcat (fn [d] (let [f (java.io.File. ^String d)]
-                                          (when (.isDirectory f)
-                                            (for [^java.io.File x (.listFiles f) :when (.canExecute x)] (.getName x))))))
-                        dirs)]
-        (reset! exe-cache [stamp names])
-        names))))
-
 (defn command-names []
   (concat (keys @st/commands) exec/shell-builtins (keys @st/aliases)
-          (map str @(requiring-resolve 'skal.std/names)) (executables)))
+          (map str @(requiring-resolve 'skal.std/names)) (programs/names)))
 
 (defn- in-form?
   "True when position i of line is inside a Clojure form."
@@ -81,6 +56,7 @@
    "jj-log" [:change :commit :author :time :bookmarks :empty :conflict :description]
    "services" [:service :state]
    "which" [:name :kind :path]
+   "hash" [:name :path]
    "sys" [:host :kernel :uptime-s :mem-total :mem-available :swap-used :load]
    "stats" [:count :sum :mean :min :median :max]
    "count-by" [:value :count] "enumerate" [:index :item] "transpose" [:key :value]

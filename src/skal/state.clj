@@ -17,7 +17,7 @@
          "sys" 'skal.builtins/sys "du" 'skal.builtins/du "http" 'skal.builtins/http
          "git-status" 'skal.builtins/git-status "jj-status" 'skal.builtins/jj-status
          "jj-log" 'skal.builtins/jj-log "services" 'skal.builtins/services
-         "which" 'skal.builtins/which
+         "which" 'skal.builtins/which "hash" 'skal.programs/hash-table
          "explore" 'skal.explore/explore
          "describe" 'skal.help/describe "help" 'skal.help/help}))
 (defonce tty (atom nil))          ; terminal fd when interactive, else nil
