@@ -19,7 +19,8 @@ pub fn build(b: *std.Build) void {
     const strip = b.option(bool, "strip", "strip debug info (default false)");
 
     const snabb = b.dependency("snabb", .{ .target = target, .release = optimize != .debug, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir }).module("snabb");
-    const sys = b.dependency("virke", .{ .target = target, .optimize = optimize }).module("sys");
+    const virke = b.dependency("virke", .{ .target = target, .optimize = optimize });
+    const sys = virke.module("sys");
 
     // Expose src/skal as an import root for @embedFile in native/main.zig.
     const skal_src_mod = b.createModule(.{
@@ -47,6 +48,9 @@ pub fn build(b: *std.Build) void {
         .root_module = root_mod,
         .linkage = .static,
     });
+
+    // deps/snabb until snabb is a pinned package too.
+    b.step("test", "that skal reaches into no other project").dependOn(@import("virke").guard(b, virke, &.{"deps/snabb"}));
 
     if (b.option(bool, "image", "append pre-booted skal core image (default true)") orelse true) {
         const dump = b.addRunArtifact(exe);

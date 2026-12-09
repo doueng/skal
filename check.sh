@@ -12,6 +12,13 @@ trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 echo '== tests'
 bb -cp src:test -m skal.test-runner
 
+echo '== native build reaches into no other project (virke-guard)'
+# deps/snabb links a snabb checkout, as Tern and segel's do; Zig 0.17.1 from its zig.scm.
+if [ ! -e deps/snabb ] && [ -d ../snabb ]; then mkdir -p deps && ln -sfn "$PWD/../snabb" deps/snabb; fi
+if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
+  guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig build test
+else echo 'SKIPPED: needs guix and deps/snabb'; fi
+
 echo '== terminal session (job control)'
 # No init.clj here, so the λ that leads the prompt is the built-in default.
 mkdir -p "$XDG_DATA_HOME/noconfig"
