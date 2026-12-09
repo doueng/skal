@@ -17,9 +17,15 @@ pub fn build(b: *std.Build) void {
     const zlib_dir = b.option([]const u8, "zlib", "unpacked zlib source directory") orelse
         b.pathJoin(&.{ home, ".cache/snabb/src/zlib-1.3.1" });
     const strip = b.option(bool, "strip", "strip debug info (default false)");
+    // -Dprofile keeps symbols and frame pointers (perf, samply); -Dtracy
+    // turns on snabb's Tracy zones (read, macroexpand, compile, GC)
+    // through virke's trace module. docs/zig-perf-tooling.html in ~/guix.
+    const prof = @import("virke").profileOption(b);
+    const tracy = b.option(bool, "tracy", "Tracy zones (virke's trace module)") orelse false;
 
-    const snabb = b.dependency("snabb", .{ .target = target, .release = optimize != .debug, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir }).module("snabb");
-    const virke = b.dependency("virke", .{ .target = target, .optimize = optimize });
+    // .tracy too, so snabb's virke is skal's and sys exists once.
+    const snabb = b.dependency("snabb", .{ .target = target, .release = optimize != .debug, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir, .tracy = tracy }).module("snabb");
+    const virke = b.dependency("virke", .{ .target = target, .optimize = optimize, .tracy = tracy });
     const sys = virke.module("sys");
 
     // Expose src/skal as an import root for @embedFile in native/main.zig.
@@ -35,7 +41,8 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .link_libc = true,
         .stack_protector = false,
-        .strip = strip,
+        .strip = if (prof) |p| p.strip else strip,
+        .omit_frame_pointer = if (prof) |p| p.omit_frame_pointer else null,
         .imports = &.{
             .{ .name = "snabb", .module = snabb },
             .{ .name = "sys", .module = sys },
@@ -47,6 +54,35 @@ pub fn build(b: *std.Build) void {
         .name = "skal",
         .root_module = root_mod,
         .linkage = .static,
+    });
+
+    // The benchmarks (bench/main.zig): skal's parse, highlight, width and
+    // /proc natives on snabb's release runtime: zig build bench, perf,
+    // check-allocations and profile (virke's benchSteps); bench/baseline.json
+    // is the gate's baseline. bench/bench.clj stays the whole-shell one.
+    const snabb_rel = b.dependency("snabb", .{ .target = target, .release = true, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir, .tracy = tracy }).module("snabb");
+    const bench_skal_src = b.createModule(.{ .root_source_file = b.path("src/embedded.zig"), .target = target, .optimize = .ReleaseSafe });
+    const natives = b.createModule(.{
+        .root_source_file = b.path("native/natives.zig"),
+        .target = target,
+        .optimize = .ReleaseSafe,
+        .link_libc = true,
+        .strip = false,
+        .omit_frame_pointer = false,
+        .imports = &.{
+            .{ .name = "snabb", .module = snabb_rel },
+            // snabb's own sys: one module, whatever mode snabb's virke has.
+            .{ .name = "sys", .module = snabb_rel.import_table.get("sys").? },
+            .{ .name = "embedded", .module = bench_skal_src },
+        },
+    });
+    @import("virke").benchSteps(b, virke, .{
+        .project = "skal",
+        .root_source_file = b.path("bench/main.zig"),
+        .target = target,
+        .optimize = .ReleaseSafe,
+        .link_libc = true,
+        .imports = &.{ .{ .name = "snabb", .module = snabb_rel }, .{ .name = "natives", .module = natives } },
     });
 
     // deps/snabb until snabb is a pinned package too.

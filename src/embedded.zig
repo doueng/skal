@@ -19,6 +19,7 @@ pub const libs = [_]Lib{
     .{ .name = "skal.std", .src = @embedFile("skal/std.clj") },
     .{ .name = "skal.parsers", .src = @embedFile("skal/parsers.clj") },
     .{ .name = "skal.builtins", .src = @embedFile("skal/builtins.clj") },
+    .{ .name = "skal.programs", .src = @embedFile("skal/programs.clj") },
     .{ .name = "skal.exec", .src = @embedFile("skal/exec.clj") },
     .{ .name = "skal.complete", .src = @embedFile("skal/complete.clj") },
     .{ .name = "skal.highlight", .src = @embedFile("skal/highlight.clj") },

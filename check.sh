@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # skal's checks: unit and property tests, a scripted terminal session
-# (job control, Ctrl+C, Ctrl+Z), then the benchmarks and their budgets
+# (job control, Ctrl+C, Ctrl+Z), the native build's microbenchmarks
+# (bench/main.zig, zig build perf), then the benchmarks and their budgets
 # (bench/budgets.edn). QUICK=1 runs fewer benchmark rounds.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -17,6 +18,11 @@ echo '== native build reaches into no other project (virke-guard)'
 if [ ! -e deps/snabb ] && [ -d ../snabb ]; then mkdir -p deps && ln -sfn "$PWD/../snabb" deps/snabb; fi
 if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
   guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig build test
+  # bench/main.zig on a P-core on snabb's runtime: no case regresses against
+  # bench/baseline.json (~2 s). A deliberate change:
+  # zig build bench -- --save-baseline.
+  echo '== microbenchmarks (zig build check-allocations, zig build perf)'
+  guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- sh -c 'zig build check-allocations && zig build perf'
 else echo 'SKIPPED: needs guix and deps/snabb'; fi
 
 echo '== terminal session (job control)'
