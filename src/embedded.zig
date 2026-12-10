@@ -28,6 +28,7 @@ pub const libs = [_]Lib{
     .{ .name = "skal.highlight", .src = @embedFile("skal/highlight.clj") },
     .{ .name = "skal.preview", .src = @embedFile("skal/preview.clj") },
     .{ .name = "skal.explore", .src = @embedFile("skal/explore.clj") },
+    .{ .name = "skal.clipboard", .src = @embedFile("skal/clipboard.clj") },
     .{ .name = "skal.history", .src = @embedFile("skal/history.clj") },
     .{ .name = "skal.errors", .src = @embedFile("skal/errors.clj") },
     .{ .name = "skal.help", .src = @embedFile("skal/help.clj") },

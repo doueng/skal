@@ -141,7 +141,7 @@ complete.clj</code></pre>
 <section id=s4>
 <h2>4. What a word means</h2>
 <p>The first word of a command can name several kinds of thing. skal tries them in a fixed order:</p>
-<ol><li><code>^name</code>: always the program, so <code>^ls -la</code> is the real ls.</li><li>A <b>built-in</b> of the shell: cd, exit, jobs, fg, bg, export, history and a few more.</li><li>A <b>data command</b>, which returns maps instead of printing: ls, ps, df, du, find, open, http, from, to, parse, env, sys, which, git-status, jj-log and the ones you define.</li><li>A program on your PATH.</li><li>A Clojure function, such as <code>reverse</code> or <code>take</code>.</li></ol>
+<ol><li><code>^name</code>: always the program, so <code>^ls -la</code> is the real ls.</li><li>A <b>built-in</b> of the shell: cd, exit, jobs, fg, bg, export, history and a few more.</li><li>A <b>data command</b>, which returns maps instead of printing: ls, ps, df, du, find, open, http, from, to, parse, env, sys, which, git-status, jj-log, pbcopy, pbpaste and the ones you define.</li><li>A program on your PATH.</li><li>A Clojure function, such as <code>reverse</code> or <code>take</code>.</li></ol>
 <p><code>which</code> shows the answer, as data:</p>
 <pre><code>which ls git reverse</code></pre>
 <pre class=out><code>#  name     kind      path
@@ -212,7 +212,8 @@ max     31265</code></pre>
   "mode" : "rw-r--r--"
 } ]</code></pre>
 <p>That covers much of what people reach for <code>jq</code>, <code>awk</code> and <code>cut</code> to do.</p>
-<p class=so><b>So:</b> open, from and parse make data from text; to makes text from data.</p>
+<p>The clipboard is a source and a sink, as on macOS. <code>pbcopy</code> takes what is piped in: text as it is, other data as EDN, or <code>--json</code>, or <code>--table</code> for the table you see. <code>pbpaste</code> gives the text back, and <code>pbpaste -d</code> parses JSON or EDN, so <code>ls | pbcopy</code> then <code>pbpaste -d | top 1 :size</code> round-trips. <code>-p</code> uses the primary selection. They use wl-copy and wl-paste under Wayland; over SSH, or in a Rex or tmux pane that a client on another device may be attached to, the copy also goes to the terminal as OSC 52, which puts it on the clipboard of the device you are typing on.</p>
+<p class=so><b>So:</b> open, from and parse make data from text; to makes text from data; pbcopy and pbpaste carry either through the clipboard.</p>
 </section>
 
 <section id=s8>

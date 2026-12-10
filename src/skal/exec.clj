@@ -60,12 +60,15 @@
 
 (defn- apply-to-cell
   "A stage fn of a cell for f with args before the input (none when the
-  cell is empty, as for a first stage)."
+  cell is empty, as for a first stage). A command whose var has
+  :skal/input always gets the input last, nil when there is none, so it
+  can tell piped text from its arguments (pbcopy)."
   [f args]
-  (fn [cell]
-    (if (some? @cell)
-      (if (seq args) (apply f (concat args [(take-input! cell)])) (f (take-input! cell)))
-      (apply f args))))
+  (let [always? (and (var? f) (:skal/input (meta f)))]
+    (fn [cell]
+      (cond (some? @cell) (if (seq args) (apply f (concat args [(take-input! cell)])) (f (take-input! cell)))
+            always? (apply f (concat args [nil]))
+            :else (apply f args)))))
 
 ;; ------------------------------------------------------------ word expansion
 

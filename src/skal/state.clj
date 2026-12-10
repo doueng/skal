@@ -19,6 +19,7 @@
          "jj-log" 'skal.builtins/jj-log "services" 'skal.builtins/services
          "which" 'skal.builtins/which "hash" 'skal.programs/hash-table
          "explore" 'skal.explore/explore
+         "pbcopy" 'skal.clipboard/pbcopy "pbpaste" 'skal.clipboard/pbpaste
          "describe" 'skal.help/describe "help" 'skal.help/help}))
 (defonce tty (atom nil))          ; terminal fd when interactive, else nil
 (defonce shell-pgid (atom nil))

@@ -40,6 +40,12 @@ if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
            (println "skal.width under 1 us"))'
 else echo 'SKIPPED: needs guix and deps/snabb'; fi
 
+echo '== pbcopy and pbpaste in a pty (a headless Wayland compositor, OSC 52)'
+# test/clipboard_session.clj drives skal through snabb.pty; segel --headless
+# or sway gives it a real clipboard of its own, else that part is skipped.
+if snabb -e "(require 'snabb.pty)" >/dev/null 2>&1; then snabb test/clipboard_session.clj
+else echo 'SKIPPED: this snabb has no snabb.pty'; fi
+
 echo '== terminal session (job control)'
 # No init.clj here, so the λ that leads the prompt is the built-in default.
 mkdir -p "$XDG_DATA_HOME/noconfig"
