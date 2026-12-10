@@ -7,6 +7,8 @@ zig-out/
 build/
 # Your own paths for the checks (see local.example.edn).
 local.edn
+# Each bench run's numbers; the budgets it checks are bench/budgets.edn.
+bench/results.edn
 zig-pkg/
 # deps/snabb: a link to a snabb checkout
 /deps

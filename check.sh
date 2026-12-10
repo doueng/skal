@@ -83,9 +83,10 @@ echo 'type-ahead ok'
 
 echo '== history prefix search, exit with jobs'
 # Up recalls lines starting with what is typed (fish); the first exit with a
-# job left warns, the second hangs the job up.
+# job left warns, the second hangs the job up. skal runs sleep by its full
+# path; pgrep -s 0 counts only this pty's session, not other Workers' sleeps.
 snabb bench/pty.clj script '\u00a0  ' test/session/history.json -- \
-  bash -c 'snabb -cp src -m skal.main; echo SLEEPS $(pgrep -fx "sleep 30" | wc -l)' >/dev/null
+  bash -c 'snabb -cp src -m skal.main; echo SLEEPS $(pgrep -s 0 -fx "(.*/)?sleep 30" | wc -l)' >/dev/null
 echo 'history ok'
 
 echo '== multi-line Clojure'
