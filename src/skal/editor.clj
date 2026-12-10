@@ -6,6 +6,7 @@
   key to the next state; read-line! is the loop around it. It runs the same
   on bb and snabb, since it needs nothing but libc and System/in."
   (:require [clojure.string :as str]
+            [skal.fuzzy :as fuzzy]
             [skal.screen :as screen]
             [skal.term :as term]))
 
@@ -234,40 +235,66 @@
       (narrow (handle closed key ctx) ctx (count head))
       :else (handle closed key ctx))))
 
-(defn- search-step
-  "Ctrl+R search: from index idx back, the newest line containing pat."
-  [hist pat idx]
-  (first (for [i (range (dec idx) -1 -1) :let [l (nth hist i)] :when (str/includes? l pat)] [i l])))
+(defn- search-show
+  "es with the Ctrl+R search s, its hits for query found again when fresh?,
+  and the chosen hit shown in the line, or the line as it was when none.
+  :top, the first hit drawn, moves only as far as keeps the chosen one in
+  view, as fzf scrolls."
+  [es s fresh? ctx]
+  (let [s (if fresh? (assoc s :hits (fuzzy/search (:cands s) (:query s)) :sel 0 :top 0) s)
+        [buf cur] (if-let [h (get (:hits s) (:sel s))] [(:line h) (count (:line h))] (:saved s))
+        rows (max 1 (dec (pager-page (:height ctx 24) buf)))
+        {:keys [sel top]} s
+        top (cond (< sel top) sel (>= sel (+ top rows)) (- sel (dec rows)) :else top)]
+    (assoc (set-text es buf cur) :search (assoc s :top top))))
+
+(defn- search-open
+  "Ctrl+R: the history newest first, each line once, searched fzf's way
+  (skal.fuzzy) for what the line holds."
+  [es ctx]
+  (search-show es {:query (:buf es) :saved [(:buf es) (:cur es)]
+                   :cands (fuzzy/candidates ((:history ctx)))}
+               true ctx))
+
+(def ^:private search-moves
+  {:search-backward 1 :down 1 :complete 1 :nextd-if-empty 1
+   :up -1 :complete-backward -1})
+
+(def ^:private search-pages {"\u001b[6~" :page-down "\u001b[5~" :page-up "\u001b[Z" -1})
+
+(defn- search-query
+  "The query after an editing key, or nil when v does not edit it."
+  [q [kind v]]
+  (cond (#{:text :paste} kind) (str q (str/replace v #"[\r\n]+" " "))
+        (= v :backward-delete-char) (subs q 0 (max 0 (dec (count q))))
+        (= v :backward-kill-word) (str/replace q #"\S*\s*$" "")
+        (= v :backward-kill-line) ""))
 
 (defn- search-key
-  "A key while Ctrl+R searches: text narrows, Ctrl+R goes older, Backspace
-  widens, Ctrl+G or Escape gives the line back, Enter runs the match, and
-  any other key takes the match and acts."
+  "A key while Ctrl+R searches, as fzf's: typing, Backspace, Ctrl+W and
+  Ctrl+U edit the query; Ctrl+R, Down and Tab choose the next hit, Up and
+  Shift+Tab the one before, PgDn and PgUp a page; Enter takes the chosen
+  line to edit, not to run; Escape, Ctrl+C or Ctrl+G give the line back;
+  any other key takes the line and acts on it."
   [es [kind v :as key] ctx handle]
-  (let [{:keys [pat idx hit saved matches]} (:search es)
-        hist ((:history ctx))
-        sfn (:search-fn ctx)
-        show (fn [es pat from fresh?]
-               (if (and sfn (not (str/blank? pat)))
-                 (let [ms (if fresh? (vec (sfn pat)) (or matches (vec (sfn pat))))
-                       pos (if fresh? 0 (inc (or idx -1)))
-                       l (when (< pos (count ms)) (nth ms pos))]
-                   (if l
-                     (assoc (set-text es l (or (str/index-of l pat) 0))
-                            :search {:pat pat :idx pos :hit l :saved saved :matches ms})
-                     (assoc-in es [:search :pat] pat)))
-                 (let [[i l] (search-step hist pat from)]
-                   (if l
-                     (assoc (set-text es l (or (str/index-of l pat) 0))
-                            :search {:pat pat :idx i :hit l :saved saved :matches nil})
-                     (assoc-in es [:search :pat] pat)))))]
+  (let [{:keys [query saved hits sel] :as s} (:search es)
+        n (count hits)
+        page (pager-page (:height ctx 24) (:buf es))
+        step (or (when (= kind :action) (search-moves v))
+                 (case (when (= kind :ignore) (search-pages v)) :page-down page :page-up (- page) -1 -1 nil))
+        ;; While it searches, no undo step is kept (handle's own skips
+        ;; it); taking the line keeps one, back to the line it replaced.
+        take-line (fn [] (cond-> (assoc es :search nil)
+                          (not= (:buf es) (first saved))
+                          (update :undo #(vec (take-last 100 (conj (or % []) (zipmap [:buf :cur] saved)))))))]
     (cond
-      (= kind :text) (show es (str pat v) (if hit (inc (or idx 0)) (count hist)) true)
-      (= v :search-backward) (show es pat (or idx (count hist)) false)
-      (= v :backward-delete-char) (show es (subs pat 0 (max 0 (dec (count pat)))) (count hist) true)
+      step (search-show es (assoc s :sel (max 0 (min (dec n) (+ sel step)))) false ctx)
       (#{:cancel :vi-cmd-mode :nothing} v) (assoc (set-text es (first saved) (second saved)) :search nil)
       (= kind :ignore) (assoc (set-text es (first saved) (second saved)) :search nil)
-      :else (handle (assoc es :search nil :cur (count (:buf es))) key ctx))))
+      (#{:enter :accept} v) (take-line)
+      :else (if-let [q (search-query query key)]
+              (search-show es (assoc s :query q) true ctx)
+              (handle (take-line) key ctx)))))
 
 (defn handle
   "The editor state after key, one of term/read-key's results. ctx holds
@@ -280,13 +307,14 @@
   [:eof] or [:cancel]; :fx holds what the terminal must do first
   (:clear-screen, :edit-in-editor)."
   [es [kind v :as key] ctx]
-  (if (:comp es)
-    (pager-key (dissoc es :fx :done) key ctx handle)
+  (cond
+   (:comp es) (pager-key (dissoc es :fx :done) key ctx handle)
+   (:search es) (search-key (dissoc es :fx :done) key ctx handle)
+   :else
    (let [es (dissoc es :fx :done)
          before (select-keys es [:buf :cur])
          normal? (= :normal (:mode es))
          nx (cond
-              (:search es) (search-key es key ctx handle)
               (= kind :eof) (assoc es :done [:eof])
               (= kind :ignore) es
               (= kind :paste) (insert es (str/replace v #"\r\n?" "\n"))
@@ -319,8 +347,7 @@
                 (:complete :complete-backward) (complete es ctx)
                 :prevd-if-empty (if (empty? (:buf es)) (assoc es :buf "prevd" :cur 5 :done [:accept "prevd"]) es)
                 :nextd-if-empty (if (empty? (:buf es)) (assoc es :buf "nextd" :cur 5 :done [:accept "nextd"]) (complete es ctx))
-                :search-backward (let [es (assoc es :search {:pat "" :idx nil :hit nil :saved [(:buf es) (:cur es)]})]
-                                   es)
+                :search-backward (search-open es ctx)
                 :toggle-preview (update es :preview? not)
                 (:clear-screen :edit-in-editor :explore) (assoc es :fx [v])
                 ;; Forward at the end of the line takes the autosuggestion.
@@ -334,7 +361,7 @@
                     :cancel (assoc es :done [:cancel])
                     nx))))
          nx (if (and (= :normal (:mode nx)) (not (:done nx)) (not= kind :text)) ((:clamp ctx) nx) nx)]
-     (if (and (not= (:buf nx) (:buf before)) (not= v :undo) (not (and (= :self-insert (:last nx)) (= :self-insert (:last es)) (= kind :text))))
+     (if (and (not= (:buf nx) (:buf before)) (not= v :undo) (not (:search nx)) (not (and (= :self-insert (:last nx)) (= :self-insert (:last es)) (= kind :text))))
        (update nx :undo #(vec (take-last 100 (conj (or % []) before))))
        nx))))
 
@@ -361,7 +388,7 @@
      :suggestion (when-not done sug)
      :below (cond
               done nil
-              search [(str "bck-i-search: " (:pat search) "_")]
+              search (screen/search-lines search width (pager-page height buf))
               comp (screen/pager-lines (pager-items (:cands comp)) (:sel comp) width (pager-page height buf))
               (seq prev-lines) (cond-> (vec prev-lines) hint (conj hint))
               hint [hint])
@@ -392,7 +419,7 @@
     (let [es0 (fresh ((:edit-state ctx)))]
       (loop [es es0]
         (let [key (term/read-key ((:tries ctx) (:mode es)))
-              nx (handle es key (if (:comp es) (let [[w h] (term/size)] (assoc ctx :width w :height h)) ctx))
+              nx (handle es key (if (or (:comp es) (:search es) (= key [:action :search-backward])) (let [[w h] (term/size)] (assoc ctx :width w :height h)) ctx))
               nx (reduce (fn [s fx] ((:effect ctx) fx s)) nx (:fx nx))]
           (when (not= (:mode es) (:mode nx))
             (term/emit! (if (= :normal (:mode nx)) cursor-normal cursor-insert)))

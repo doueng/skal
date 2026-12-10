@@ -1,0 +1,17 @@
+[{"sleep": 1.0},
+ {"send": "(* 6 7)\r", "expect": "42", "timeout": 5},
+ {"send": "(+ 100 23)", "sleep": 0.3},
+ {"send": "\u0012", "sleep": 0.3},
+ {"send": "\u0015 67", "expect": "history>  67_", "timeout": 5},
+ {"send": "\u001b", "sleep": 0.5},
+ {"send": "\r", "expect": "123", "timeout": 5},
+ {"sleep": 0.5},
+ {"send": "\u0012", "sleep": 0.3},
+ {"send": "67", "expect": "1/2", "timeout": 5},
+ {"send": "\r", "sleep": 0.3},
+ {"send": "\u001b[D", "sleep": 0.3},
+ {"send": " 10", "sleep": 0.3},
+ {"send": "\u0005", "sleep": 0.3},
+ {"send": "\r", "expect": "420", "timeout": 5},
+ {"sleep": 0.3, "send": "exit\r", "sleep": 0.3}
+]

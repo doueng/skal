@@ -27,7 +27,6 @@
 (def ^:private history-add! (lazy skal.history/add!))
 (def ^:private history-record! (lazy skal.history/record!))
 (def ^:private history-rich (lazy skal.history/rich-entries))
-(def ^:private history-search (lazy skal.history/search))
 (def ^:private highlight-spans (lazy skal.highlight/spans))
 (def ^:private highlight-schema-hint (lazy skal.highlight/schema-hint))
 (def ^:private preview-lines (lazy skal.preview/preview-lines))
@@ -181,7 +180,6 @@
    :incomplete? incomplete?
    :history history-lines
    :history-now history-now
-   :search-fn (fn [pat] (history-search pat @st/cwd))
    :spans (fn [buf cur] (when (and @st/prompt-highlight? (some-> @preloaded realized?)) (highlight-spans buf cur)))
    :schema-hint (fn [buf cur] (when (and @st/prompt-highlight? (some-> @preloaded realized?)) (highlight-schema-hint buf cur)))
    :preview (fn [buf width] (when (some-> @preloaded realized?) (preview-lines buf width)))

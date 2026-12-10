@@ -185,6 +185,13 @@ echo '== completion pager'
 XDG_CONFIG_HOME=$XDG_DATA_HOME/noconfig snabb bench/pty.clj script '\u00a0  ' test/session/pager.json -- snabb -cp src -m skal.main >/dev/null
 echo 'pager ok'
 
+echo '== Ctrl+R history search'
+# fzf-style in a pty: Ctrl+R lists the history under the line, Escape gives
+# the typed line back, typing narrows fuzzily, Enter takes the line to edit
+# (Left, typing and Ctrl+E then Enter run the edited form: 420, not 42).
+XDG_DATA_HOME=$XDG_DATA_HOME/history-search XDG_CONFIG_HOME=$XDG_DATA_HOME/noconfig snabb bench/pty.clj script '\u00a0  ' test/session/history_search.json -- snabb -cp src -m skal.main >/dev/null
+echo 'history search ok'
+
 echo '== Rex pane: job control, and the autosuggestion stays on the input line'
 # skal in panes of a throwaway Rex server, as rexdrive scenarios (guix's
 # desktop/build/rexdrive): the prompt, Ctrl+Z, fg, Ctrl+C and Alt+Space; and

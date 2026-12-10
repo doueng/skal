@@ -150,7 +150,6 @@
       (history/reset-cache!)
       (history/record! "ls -la /tmp" {:cwd "/tmp" :exit 0 :duration-ms 12})
       (history/record! "ps | top 5 :mem" {:cwd "/var/tmp" :exit 0 :duration-ms 25})
-      (is (some #{"ls -la /tmp"} (history/search "ls" "/tmp")))
       (let [rows (history/rich-entries)]
         (is (>= (count rows) 2))
         (is (some #(= "ps | top 5 :mem" (:command %)) rows)))

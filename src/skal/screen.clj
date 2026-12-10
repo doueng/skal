@@ -177,3 +177,44 @@
       (cond-> (mapv line rows)
         (> nrow page)
         (conj (str esc "[2m" "rows " (inc top) " to " (last (map inc rows)) " of " nrow esc "[0m"))))))
+
+(defn- hit-line
+  "One Ctrl+R hit in cols columns: its line on one row (a newline as ↵),
+  the matched letters bold, scrolled so the last of them shows, … where it
+  is cut; in reverse video when chosen."
+  [{:keys [line pos]} chosen? cols-room]
+  (let [n (count line)
+        hits (set pos)
+        last-hit (if (seq pos) (peek pos) 0)
+        room (max 4 cols-room)
+        from (if (and (> (cols line) room) (>= last-hit (- room 2))) (max 0 (- last-hit (- room 4))) 0)
+        to (min n (+ from (- room (if (pos? from) 1 0))))
+        cut? (< to n)
+        to (if cut? (dec to) to)
+        on (if chosen? (str esc "[7;1m") (str esc "[1;36m"))
+        off (if chosen? (str esc "[22m") (str esc "[22;39m"))
+        sb (StringBuilder.)]
+    (.append sb (if chosen? (str esc "[7m> ") "  "))
+    (when (pos? from) (.append sb "…"))
+    (loop [i from]
+      (when (< i to)
+        (let [c (.charAt ^String line i)
+              s (if (= c \newline) "↵" (shown c))]
+          (.append sb (if (hits i) (str on s off) s))
+          (recur (inc i)))))
+    (when cut? (.append sb "…"))
+    (when chosen? (.append sb (str esc "[0m")))
+    (str sb)))
+
+(defn search-lines
+  "Ctrl+R's lines under the buffer, as fzf draws them: the query and how
+  many lines match of how many, then the hits best first, the chosen one
+  marked, at most page rows in all, from :top and always the chosen one."
+  [{:keys [query hits cands sel top]} width page]
+  (let [rows (max 1 (dec page))
+        sel (or sel 0)
+        top (min (or top 0) sel)
+        top (if (>= sel (+ top rows)) (- sel (dec rows)) top)]
+    (into [(str "history> " query "_" esc "[2m  " (count hits) "/" (count cands) esc "[0m")]
+          (map-indexed (fn [k h] (hit-line h (= (+ top k) sel) (- width 3))))
+          (take rows (drop top hits)))))

@@ -38,6 +38,7 @@ pub const libs = [_]Lib{
     .{ .name = "skal.keycache", .src = @embedFile("skal/keycache.clj") },
     .{ .name = "skal.edit", .src = @embedFile("skal/edit.clj") },
     .{ .name = "skal.vi", .src = @embedFile("skal/vi.clj") },
+    .{ .name = "skal.fuzzy", .src = @embedFile("skal/fuzzy.clj") },
     .{ .name = "skal.editor", .src = @embedFile("skal/editor.clj") },
     .{ .name = "skal.prompt", .src = @embedFile("skal/prompt.clj") },
     .{ .name = "skal.resume", .src = @embedFile("skal/resume.clj") },

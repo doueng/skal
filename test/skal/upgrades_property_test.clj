@@ -1,8 +1,7 @@
 (ns skal.upgrades-property-test
   "Property-based tests covering transducer fusion equivalence, live preview
   safety, unit-literal and ? rewriting, syntax highlighter totality and
-  delimiter matching, TUI explorer state machine / access-path round-trips,
-  and SQLite history search."
+  delimiter matching, and TUI explorer state machine / access-path round-trips."
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]
@@ -12,7 +11,6 @@
             [skal.exec :as exec]
             [skal.explore :as explore]
             [skal.highlight :as highlight]
-            [skal.history :as history]
             [skal.ipc :as ipc]
             [skal.parse :as parse]
             [skal.preview :as preview]
@@ -301,41 +299,6 @@
                       (= want evaluated))))
              :seed seed :max-size 15)]
       (is (:pass? r) (pr-str (select-keys r [:seed :shrunk]))))))
-
-;; ---------------------------------------------------------------- 6. SQLite history search property
-
-(def ^:private gen-history-token
-  (gen/elements ["alpha" "beta" "gamma" "foo_bar" "hello-world" "path/to/file"
-                 "quote's" "dbl\"q" "star*" "NEAR" "OR" "NOT" "(paren)"]))
-
-(def ^:private gen-history-cmd
-  (gen/fmap #(str/join " " %) (gen/vector gen-history-token 1 4)))
-
-(deftest sqlite-history-search-handles-metachars-and-ranks-cwd
-  (let [d (str (fs/create-temp-dir {:prefix "skal-hist-prop"}))
-        old-env @st/env]
-    (try
-      (swap! st/env assoc "XDG_DATA_HOME" d)
-      (history/reset-cache!)
-      (doseq [seed [1 2]]
-        (let [r (tc/quick-check
-                 15
-                 (prop/for-all [cmds (gen/vector gen-history-cmd 1 6)
-                                cwd (gen/elements ["/tmp/a" "/tmp/b"])]
-                   (doseq [c cmds]
-                     (history/record! c {:cwd cwd :exit 0 :duration-ms 5}))
-                   (let [target (last cmds)
-                         ;; Substring query from the middle of target
-                         sub (subs target 0 (min (count target) 5))
-                         res (history/search sub cwd)]
-                     (and (seq res)
-                          (some #{target} res))))
-                 :seed seed)]
-          (is (:pass? r) (pr-str (select-keys r [:seed :shrunk])))))
-      (finally
-        (reset! st/env old-env)
-        (history/reset-cache!)
-        (fs/delete-tree d)))))
 
 ;; ---------------------------------------------------------------- 7. Flat IPC vs stdout race property
 

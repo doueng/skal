@@ -6,7 +6,7 @@
   startup, and when SQLite (statically linked in snabb) is available via
   babashka.ffi, also maintains a rich SQLite+FTS5 database at <history>.db
   recording {cmd, cwd, exit, duration_ms, started_at} for structured
-  `history` tables and cwd-boosted fuzzy/FTS5 Ctrl+R search."
+  `history` tables. Ctrl+R searches the flat lines (skal.fuzzy)."
   (:require [babashka.ffi :as ffi]
             [clojure.string :as str]
             [skal.state :as st]))
@@ -235,43 +235,3 @@
       db-rows
       (map-indexed (fn [i l] {:index i :command l}) (lines)))))
 
-(defn- fts-query [q]
-  (let [toks (remove str/blank? (str/split (str/replace q #"[^\p{L}\p{N}_-]+" " ") #"\s+"))]
-    (when (seq toks)
-      (str/join " AND " (map #(str "\"" % "\"*") toks)))))
-
-(defn search
-  "Searches history for `pat`, boosting commands run in `cwd` and newer
-  commands. Uses SQLite FTS5 + LIKE when available, else in-memory substring."
-  ([pat] (search pat @st/cwd))
-  ([pat cwd]
-   (if (str/blank? pat)
-     (vec (rseq (vec (lines))))
-     (let [fq (fts-query pat)
-           db-hits (or
-                    (when fq
-                      (seq
-                       (db-query
-                        "SELECT h.cmd FROM history_fts f
-                         JOIN history h ON h.id = f.rowid
-                         WHERE history_fts MATCH ?
-                         ORDER BY (CASE WHEN h.cwd = ? THEN 0 ELSE 1 END), h.id DESC
-                         LIMIT 200;"
-                        (fn [s stmt]
-                          ((:bind-txt s) stmt 1 fq -1 SQLITE_TRANSIENT)
-                          ((:bind-txt s) stmt 2 (str (or cwd "")) -1 SQLITE_TRANSIENT))
-                        (fn [s stmt] ((:col-txt s) stmt 0)))))
-                    (db-query
-                     "SELECT cmd FROM history
-                      WHERE instr(lower(cmd), lower(?)) > 0
-                      ORDER BY (CASE WHEN cwd = ? THEN 0 ELSE 1 END), id DESC
-                      LIMIT 200;"
-                     (fn [s stmt]
-                       ((:bind-txt s) stmt 1 pat -1 SQLITE_TRANSIENT)
-                       ((:bind-txt s) stmt 2 (str (or cwd "")) -1 SQLITE_TRANSIENT))
-                     (fn [s stmt] ((:col-txt s) stmt 0))))
-           mem-hits (let [lp (str/lower-case pat)]
-                      (for [l (rseq (vec (lines)))
-                            :when (str/includes? (str/lower-case l) lp)]
-                        l))]
-       (vec (distinct (concat db-hits mem-hits)))))))
