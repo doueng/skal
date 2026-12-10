@@ -178,6 +178,12 @@ echo '== value-aware completion'
 snabb bench/pty.clj script '\u00a0  ' test/session/complete.json -- snabb -cp src -m skal.main >/dev/null
 echo 'completion ok'
 
+echo '== completion pager'
+# fish's pager in a pty: the second Tab lists both functions with their docs,
+# Escape gives back the word as typed, typing narrows, Tab chooses, Enter takes.
+XDG_CONFIG_HOME=$XDG_DATA_HOME/noconfig snabb bench/pty.clj script '\u00a0  ' test/session/pager.json -- snabb -cp src -m skal.main >/dev/null
+echo 'pager ok'
+
 echo '== Rex pane: job control, and the autosuggestion stays on the input line'
 # skal in panes of a throwaway Rex server, as rexdrive scenarios (guix's
 # desktop/build/rexdrive): the prompt, Ctrl+Z, fg, Ctrl+C and Alt+Space; and

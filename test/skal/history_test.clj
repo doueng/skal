@@ -26,7 +26,7 @@
   (let [ctx {:complete (fn [_ _] {:start 0 :candidates [{:value "rex" :group "commands"} {:value "rexctl"}
                                                          {:value "rex" :group "history"}]})
              :history (constantly [])}
-        es (editor/handle (editor/fresh {:buf "re" :cur 2}) [:action :complete] ctx)]
+        es (editor/handle (editor/fresh {:buf "rex" :cur 3}) [:action :complete] ctx)]
     (is (= ["rex" "rexctl"] (mapv :value (get-in es [:comp :cands]))))
     (is (= "commands" (get-in es [:comp :cands 0 :group])))))
 

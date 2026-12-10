@@ -13,7 +13,9 @@
    :edit-in-editor "edit the line in $VISUAL or $EDITOR"
    :nothing "do nothing (Alt+Space is the Rex prefix)"
    :prevd-if-empty "at an empty prompt, back to the folder before (prevd)"
-   :nextd-if-empty "at an empty prompt, forward a folder (nextd); else complete"})
+   :nextd-if-empty "at an empty prompt, forward a folder (nextd); else complete"
+   :complete "complete the word: what the candidates share, then the pager (as fish)"
+   :complete-backward "in the completion pager, the one before; else complete"})
 
 (defn user-file []
   (str (st/xdg-dir "XDG_CONFIG_HOME" ".config" false) "/keymap.edn"))

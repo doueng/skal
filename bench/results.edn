@@ -1,33 +1,40 @@
 {:budgets
- ({:budget :prompt-ms, :value 3.54, :limit 81.05454545454545, :ok true}
-  {:budget :ready-ms, :value 11.5, :limit 81.05454545454545, :ok true}
-  {:budget :echo-ms, :value 0.55, :limit 5, :ok true}
-  {:budget :start-c-ms,
-   :value 30.12608,
-   :limit 121.58181818181818,
+ ({:budget :prompt-ms,
+   :value 16.21,
+   :limit 250.77272727272728,
    :ok true}
-  {:budget :ls-pipeline, :value 76.119335, :limit 222.38224, :ok true}
+  {:budget :ready-ms,
+   :value 61.58,
+   :limit 250.77272727272728,
+   :ok true}
+  {:budget :echo-ms, :value 1.45, :limit 5, :ok true}
+  {:budget :start-c-ms,
+   :value 51.573866,
+   :limit 376.15909090909093,
+   :ok true}
+  {:budget :ls-pipeline,
+   :value 169.762525,
+   :limit 696.159935,
+   :ok true}
   {:budget :ps-take-5-reads, :value 5, :limit 6, :ok true}),
  :program-pipe
- {:skal 109.72311400000001, :fish 120.399449, :nu 105.84847300000001},
+ {:skal 398.36318000000006, :fish 433.899538, :nu 418.984726},
  :date "2026-12-10",
- :ready {:skal 11.91, :fish 37.73},
+ :ready {:skal 68.75, :fish 103.18},
  :ps-pipeline
- {:skal 57.114699, :fish 32.323078, :nu 194.97763700000002},
- :start-c {:skal 30.12608, :fish 19.288626, :nu 15.062248},
+ {:skal 103.776928, :fish 83.22675699999999, :nu 254.85567600000002},
+ :start-c {:skal 51.573866, :fish 39.828137, :nu 57.566646000000006},
  :lines-into-clojure
- {:skal 141.18435100000002,
-  :fish 97.395218,
-  :nu 90.47469500000001,
-  :bb 134.49127800000002},
+ {:skal 288.092852, :fish 158.207747, :nu 147.514349, :bb 237.579946},
  :ps-take-5-reads 5,
- :where-pipeline {:skal 83.903075, :nu 226.41804100000002},
- :prompt {:skal 3.54, :fish 37.73},
- :echo {:skal 0.55, :fish 0.23},
- :du {:skal 31.295952000000003, :fish 22.074268, :nu 18.098839},
+ :where-pipeline {:skal 218.362731, :nu 630.68351},
+ :prompt {:skal 16.21, :fish 103.18},
+ :echo {:skal 1.45, :fish 0.62},
+ :du {:skal 76.467662, :fish 50.400887000000004, :nu 42.641821},
  :nu "/gnu/store/a2npaf0229ds0ms8m4hz1bgii2fzg46q-profile",
- :ready-p25 {:skal 11.5, :fish 29.72},
- :git-status {:skal 27.2574, :fish 28.352774, :nu 20.307045000000002},
- :prompt-p25 {:skal 3.27, :fish 29.72},
+ :ready-p25 {:skal 61.58, :fish 91.95},
+ :git-status
+ {:skal 77.892242, :fish 55.373959, :nu 53.120588000000005},
+ :prompt-p25 {:skal 14.67, :fish 91.95},
  :ls-pipeline
- {:skal 76.119335, :fish 179.94642900000002, :nu 222.38224}}
+ {:skal 169.762525, :fish 442.61685100000005, :nu 696.159935}}

@@ -226,6 +226,21 @@
             (for [[a n] (ns-aliases u) s (keys (ns-publics n))] (str a "/" s))
             ["def" "if" "do" "let" "fn" "loop" "recur" "quote" "try" "catch" "finally" "throw"])))
 
+(defn- first-line
+  "The first sentence or line of a doc, for the pager's description."
+  [s]
+  (some-> s str/trim not-empty str/split-lines first str/trim (str/replace #"(?<=\.)\s.*" "")))
+
+(defn- symbol-doc [s]
+  (some-> (try (ns-resolve (the-ns 'user) (symbol s)) (catch Exception _ nil)) meta :doc first-line))
+
+(defn- command-docs
+  "{name one line of doc} for skal's commands, functions and aliases, as
+  help commands gives them; a shell builtin's usage is dropped."
+  []
+  (into {} (for [{:keys [name doc]} ((requiring-resolve 'skal.help/commands)) :when doc]
+             [name (first-line (str/replace doc (re-pattern (str "^" (java.util.regex.Pattern/quote name) "\\b[^:]*: ")) ""))])))
+
 (defn path-candidates
   "Completions of word as a path, relative to the working directory."
   [word]
@@ -252,11 +267,12 @@
     (let [in (input-keys line cursor)]
       (concat (for [k in :let [s (str k)] :when (str/starts-with? s word)] {:value s :group "keys of the input"})
               (for [k (value-keywords) :let [s (str k)] :when (and (str/starts-with? s word) (not (some #{k} in)))]
-                {:value s :group "keys of *1"})))
+                {:value s :group "keys of *1" :desc "*1"})))
     (in-form? line cursor)
-    (for [s (distinct (symbols)) :when (str/starts-with? s word)] {:value s :group "clojure"})
+    (for [s (distinct (symbols)) :when (str/starts-with? s word)] {:value s :group "clojure" :desc (symbol-doc s)})
     (and (command-position? line cursor word) (not (str/includes? word "/")))
-    (for [c (distinct (command-names)) :when (str/starts-with? c word)] {:value c :group "commands"})
+    (let [docs (command-docs)]
+      (for [c (distinct (command-names)) :when (str/starts-with? c word)] {:value c :group "commands" :desc (docs c)}))
     :else (or (seq (arg-candidates line cursor word)) (path-candidates word))))
 
 (defn word-start

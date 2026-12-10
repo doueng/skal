@@ -1,0 +1,17 @@
+[{"sleep": 1.0},
+ {"send": "(defn zzq-alpha \"PGA doc.\" [] (keyword (str \"alpha\" \"-ran\")))\r", "sleep": 0.5},
+ {"send": "(defn zzq-beta \"PGB doc.\" [] (keyword (str \"beta\" \"-ran\")))\r", "sleep": 0.5},
+ {"send": "(zzq-", "sleep": 0.3},
+ {"send": "\t", "expect": "(PGA doc.)", "timeout": 5},
+ {"send": "\t", "sleep": 0.3},
+ {"send": "\t", "sleep": 0.3},
+ {"send": "\u001b", "sleep": 0.3},
+ {"send": "alpha)\r", "expect": ":alpha-ran", "timeout": 5},
+ {"send": "(zzq-", "sleep": 0.3},
+ {"send": "\t", "sleep": 0.3},
+ {"send": "b", "sleep": 0.3},
+ {"send": "\t", "sleep": 0.3},
+ {"send": "\r", "sleep": 0.3},
+ {"send": ")\r", "expect": ":beta-ran", "timeout": 5},
+ {"sleep": 0.3, "send": "exit\r", "sleep": 0.3}
+]

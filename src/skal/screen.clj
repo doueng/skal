@@ -120,20 +120,60 @@
     (when (pos? ccol) (.append sb (str esc "[" ccol "C")))
     {:out (str sb) :row crow :rows (inc end-row)}))
 
-(defn menu-lines
-  "Completion candidates (display strings) in columns that fit width, at
-  most max-rows rows; the one at index sel, if any, in reverse video."
-  [items sel width max-rows]
+(defn- fit
+  "s cut to w columns, with … in the last when it is longer."
+  [s w]
+  (cond (<= (cols s) w) s
+        (< w 1) ""
+        :else (str (width/cut s (dec w)) "…")))
+
+(def desc-cap "Columns a description takes at most in the pager." 40)
+
+(defn pager-layout
+  "How fish's pager lays out items ({:name :desc}) on a terminal width
+  columns wide: :ncol columns of :cw columns each (the name padded to :nw,
+  then the description), 2 apart, filled down each column first, :nrow rows."
+  [items width]
+  (let [n (count items)
+        nw (reduce max 1 (map (comp cols :name) items))
+        dw (reduce max 0 (map #(if-let [d (:desc %)] (min desc-cap (cols d)) 0) items))
+        cw (+ nw (if (pos? dw) (+ 4 dw) 0))
+        avail (max 1 (dec width))
+        ncol (max 1 (min n (quot (+ avail 2) (+ cw 2))))]
+    {:ncol ncol :nrow (quot (+ n (dec ncol)) ncol) :nw nw :dw dw :cw (min cw avail)}))
+
+(defn pager-lines
+  "The completion pager, as fish draws it: items ({:name :desc}) in columns,
+  each name followed by its description in parentheses, dim; the one at
+  index sel (or none, nil) in reverse video. At most page rows show; when
+  there are more, the page holding sel does and a last line says which rows."
+  [items sel width page]
   (when (seq items)
-    (let [cw (+ 2 (reduce max 1 (map cols items)))
-          ncol (max 1 (quot (max 1 (dec width)) cw))
-          nrow (min max-rows (quot (+ (count items) (dec ncol)) ncol))
-          shown (take (* nrow ncol) items)
-          cells (vec (map-indexed (fn [i s] (let [pad (apply str (repeat (- cw (cols s)) \space))]
-                                              (if (= i sel) (str esc "[7m" s esc "[0m" pad) (str s pad))))
-                                  shown))]
-      (concat
-       (for [r (range nrow)]
-         (str/trimr (apply str (for [c (range ncol) :let [i (+ r (* c nrow))] :when (< i (count cells))] (cells i)))))
-       (when (> (count items) (count shown))
-         [(str esc "[2m" "… " (- (count items) (count shown)) " more" esc "[0m")])))))
+    (let [{:keys [ncol nrow nw dw cw]} (pager-layout items width)
+          page (max 1 page)
+          n (count items)
+          top (if sel (* page (quot (mod sel nrow) page)) 0)
+          rows (range top (min nrow (+ top page)))
+          cell (fn [i]
+                 (let [{:keys [name desc]} (nth items i)
+                       name (fit name cw)
+                       pad (fn [s w] (str s (apply str (repeat (max 0 (- w (cols s))) \space))))
+                       room (- cw nw 4)
+                       d (when (and desc (pos? dw) (pos? room)) (fit desc (min room dw)))
+                       sel? (= i sel)]
+                   (str (when sel? (str esc "[7m"))
+                        (pad name nw)
+                        (when d (str (when-not sel? (str esc "[2m")) "  (" d ")" (when-not sel? (str esc "[0m"))))
+                        (when sel? (str esc "[0m")))))
+          line (fn [r]
+                 (let [is (for [c (range ncol) :let [i (+ r (* c nrow))] :when (< i n)] i)]
+                   (str/trimr
+                    (apply str (map-indexed (fn [k i]
+                                              (let [s (cell i)]
+                                                (if (< k (dec (count is)))
+                                                  (str s (apply str (repeat (max 0 (- (+ cw 2) (cols s))) \space)))
+                                                  s)))
+                                            is)))))]
+      (cond-> (mapv line rows)
+        (> nrow page)
+        (conj (str esc "[2m" "rows " (inc top) " to " (last (map inc rows)) " of " nrow esc "[0m"))))))
