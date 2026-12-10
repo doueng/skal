@@ -98,6 +98,22 @@ pub fn build(b: *std.Build) void {
     }) });
     test_step.dependOn(&b.addRunArtifact(width_tests).step);
 
+    // build/ghostty-probe (test/ghostty/probe.zig): Ghostty's widths and
+    // screens through libghostty-vt, for the width table and tests. Needs
+    // -Dghostty-vt=PREFIX, a libghostty-vt (guix build libghostty-vt).
+    const probe_step = b.step("ghostty-probe", "build/ghostty-probe over libghostty-vt (-Dghostty-vt=PREFIX)");
+    if (b.option([]const u8, "ghostty-vt", "libghostty-vt's prefix, for zig build ghostty-probe")) |gvt| {
+        const probe_mod = b.createModule(.{
+            .root_source_file = b.path("test/ghostty/probe.zig"),
+            .target = target,
+            .optimize = .ReleaseSafe,
+            .link_libc = true,
+        });
+        probe_mod.addObjectFile(.{ .cwd_relative = b.pathJoin(&.{ gvt, "lib/libghostty-vt.a" }) });
+        const probe = b.addExecutable(.{ .name = "ghostty-probe", .root_module = probe_mod, .linkage = .static });
+        probe_step.dependOn(&b.addInstallArtifact(probe, .{ .dest_dir = .{ .override = .prefix } }).step);
+    } else probe_step.dependOn(&b.addFail("zig build ghostty-probe needs -Dghostty-vt=PREFIX (guix build libghostty-vt)").step);
+
     if (b.option(bool, "image", "append pre-booted skal core image (default true)") orelse true) {
         const dump = b.addRunArtifact(exe);
         dump.addArg("--dump-image");

@@ -204,7 +204,7 @@
       (is (= payload (ipc/read-fd fd))))
     ;; End-to-end zero-copy IPC across a child snabb process via SKAL_DATA_FD & SKAL_OUT_FD
     (let [snabb (or (System/getenv "SNABB_BIN")
-                  (let [bb-path (some-> (fs/which "bb") str)]
+                  (let [bb-path (some-> (fs/which "snabb") str)]
                     (when (and bb-path (find-ns 'snabb.flat)) bb-path)))]
       (when (and snabb (fs/exists? snabb))
         (let [cmd (str "[{:x 10} {:x 20} {:x 30}] | " snabb

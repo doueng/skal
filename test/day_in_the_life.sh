@@ -19,6 +19,6 @@ git init -q . && git add -A && git -c user.email=t@t -c user.name=t commit -qm i
 echo new >new.txt
 echo '(defalias ll "ls -l")' >"$tmp/config/skal/init.clj"
 XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" \
-  python3 -I "$root/bench/pty.py" script '\u00a0  ' "$root/test/session/day.json" -- \
-  bb -cp "$root/src" -m skal.main >"$tmp/screen" || { tail -c 3000 "$tmp/screen"; exit 1; }
+  snabb "$root/bench/pty.clj" script '\u00a0  ' "$root/test/session/day.json" -- \
+  snabb -cp "$root/src" -m skal.main >"$tmp/screen" || { tail -c 3000 "$tmp/screen"; exit 1; }
 echo 'day in the life ok'

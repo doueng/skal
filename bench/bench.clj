@@ -1,7 +1,7 @@
-#!/usr/bin/env bb
+#!/usr/bin/env snabb
 ;; Benchmarks skal against fish and nu, and checks bench/budgets.edn.
-;; bb bench/bench.clj [--quick] [--no-check]
-;; Prompt and echo times come from bench/pty.py, which runs each shell in a
+;; snabb bench/bench.clj [--quick] [--no-check]
+;; Prompt and echo times come from bench/pty.clj, which runs each shell in a
 ;; pseudo-terminal and answers terminal queries as Ghostty does.
 (require '[babashka.process :as p]
          '[babashka.fs :as fs]
@@ -12,7 +12,7 @@
 (def root (str (fs/parent (fs/parent (fs/absolutize *file*)))))
 (def quick? (some #{"--quick"} *command-line-args*))
 (def check? (not (some #{"--no-check"} *command-line-args*)))
-(def skal (str "bb -cp " root "/src -m skal.main"))
+(def skal (str "snabb -cp " root "/src -m skal.main"))
 
 (defn find-program
   "The path of program: from env var, on PATH, else from Guix package
@@ -48,7 +48,7 @@
                               (nth vs (quot (count vs) 2)))))]))))
 
 (defn pty [mode marker cmd]
-  (let [r (apply p/sh "python3" "-I" (str root "/bench/pty.py") mode marker "--" cmd)]
+  (let [r (apply p/sh "snabb" (str root "/bench/pty.clj") mode marker "--" cmd)]
     (if (zero? (:exit r)) (json/parse-string (last (str/split-lines (:out r))) true)
         (throw (ex-info (str "pty " mode " failed") {:err (:err r)})))))
 
@@ -84,8 +84,8 @@
         lines (hyperfine (cond-> {:skal (str skal " -c 'seq 1 1000000 | (count)'")
                                   :fish (str fish " -c 'seq 1 1000000 | count'")}
                            nu (assoc :nu (str nu " -c '^seq 1 1000000 | lines | length'"))
-                           ;; The floor: bb alone counting the lines, the same GC.
-                           true (assoc :bb "sh -c 'seq 1 1000000 | bb -e \"(count (line-seq (java.io.BufferedReader. *in*)))\"'")))
+                           ;; The floor: snabb alone counting the lines, the same GC.
+                           true (assoc :bb "sh -c 'seq 1 1000000 | snabb -e \"(count (line-seq (java.io.BufferedReader. *in*)))\"'")))
         wh (hyperfine (cond-> {:skal (str skal " -c 'ls " store " | where :size gt 10kb | sort-desc :size | length'")}
                         nu (assoc :nu (str nu " -c 'ls " store " | where size > 10kb | sort-by size -r | length'")))
                       :runs (if quick? 3 7))
@@ -112,7 +112,7 @@
         ready {:skal (:median rc) :fish (:median pf)}
         ready-p25 {:skal (:p25 rc) :fish (:p25 pf)}
         echo {:skal (:echo_ms_median (pty "echo" marker cl)) :fish (:echo_ms_median (pty "echo" marker fish-pty))}
-        reads (let [r (p/sh "bb" "-cp" (str root "/src") "-e" "(require 'skal.builtins) (doall (take 5 (skal.builtins/ps))) (print @skal.builtins/proc-reads)")]
+        reads (let [r (p/sh "snabb" "-cp" (str root "/src") "-e" "(require 'skal.builtins) (doall (take 5 (skal.builtins/ps))) (print @skal.builtins/proc-reads)")]
                 (parse-long (str/trim (:out r))))]
     {:date (str (java.time.LocalDate/now)) :nu (some-> nu fs/parent fs/parent str)
      :start-c start :ls-pipeline ls :ps-pipeline ps :program-pipe pipe :lines-into-clojure lines :du du :git-status gst :where-pipeline wh
@@ -125,7 +125,7 @@
   (doseq [k [:prompt :prompt-p25 :ready :ready-p25 :echo :start-c :ls-pipeline :ps-pipeline :program-pipe :lines-into-clojure :du :git-status :where-pipeline]]
     (let [m (get res k)]
       (println (format "%-22s %10s %10s %10s" (name k) (fmt (:skal m)) (fmt (:fish m)) (fmt (get m :nu "-"))))))
-  (println "lines-into-clojure, bare bb" (fmt (get-in res [:lines-into-clojure :bb])))
+  (println "lines-into-clojure, bare snabb" (fmt (get-in res [:lines-into-clojure :bb])))
   (println "ps-take-5-reads" (:ps-take-5-reads res)))
 
 (def snabb? (some? (find-ns 'snabb.impl)))

@@ -41,7 +41,7 @@
   (str (fs/absolutize ".")))
 
 (defn run [line]
-  (let [proc (p/process {:out :string :err :string :in :inherit :dir root} "bb" "-cp" "src" "-m" "skal.main" "-c" line)
+  (let [proc (p/process {:out :string :err :string :in :inherit :dir root} "snabb" "-cp" "src" "-m" "skal.main" "-c" line)
         r (deref proc (:timeout-ms budget) ::timeout)]
     (if (= r ::timeout)
       (do (p/destroy-tree proc) {:timeout true})

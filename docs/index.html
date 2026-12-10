@@ -277,10 +277,10 @@ ln -s "$PWD/skal/bin/skal" ~/.local/bin/</code></pre></li>
 <li>Run <code>skal</code> in your terminal, and <code>help</code> at its prompt.</li></ol>
 <p>Optional extras: <code>zoxide</code> for <code>z</code>, <code>git</code> and <code>jj</code> for their data commands. To make it the shell your terminal opens, set the terminal's command to <code>skal</code>. Keep your login shell a POSIX one, since scripts and tools expect that.</p>
 <p>To work on skal itself:</p>
-<pre><code>bb test        # unit and property tests
+<pre><code>snabb test        # unit and property tests
 ./check.sh     # everything
 QUICK=1 ./check.sh</code></pre>
-<p>check.sh needs python3, and uses quint, hyperfine, fish and nu when they are there. local.example.edn shows how to point the optional checks at tools outside the repository.</p>
+<p>check.sh needs snabb (for its pseudo-terminal sessions), and uses quint, hyperfine, fish and nu when they are there. local.example.edn shows how to point the optional checks at tools outside the repository.</p>
 <p class=so><b>So:</b> install babashka, clone, and put bin/skal on your PATH.</p>
 </section>
 

@@ -342,7 +342,7 @@
 (deftest flat-ipc-vs-stdout-race-free
   (when (ipc/flat-available?)
     (let [snabb (or (System/getenv "SNABB_BIN")
-                  (let [bb-path (some-> (fs/which "bb") str)]
+                  (let [bb-path (some-> (fs/which "snabb") str)]
                     (when (and bb-path (find-ns 'snabb.flat)) bb-path)))]
       (when (and snabb (fs/exists? snabb))
         (dotimes [i 12]

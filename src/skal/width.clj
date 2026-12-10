@@ -14,8 +14,8 @@
   holds the budget."
   (:require [skal.width-table :as table]))
 
-;; Grapheme classes, bits 2-5 of a skal.width-table value (test/ghostty_width.py
-;; probes them from libghostty-vt). EXTEND continues the cluster before it.
+;; Grapheme classes, bits 2-5 of a skal.width-table value (build/ghostty-probe
+;; probes them from libghostty-vt: test/ghostty/probe.zig). EXTEND continues the cluster before it.
 (def ^:private OTHER 0)
 (def ^:private EXTEND 1)
 (def ^:private ZWJ 2)

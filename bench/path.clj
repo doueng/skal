@@ -1,6 +1,6 @@
-#!/usr/bin/env bb
+#!/usr/bin/env snabb
 ;; What looking commands up on PATH costs while typing and running (T383):
-;; bb -cp src bench/path.clj [rounds]. Microseconds per call, median of
+;; snabb -cp src bench/path.clj [rounds]. Microseconds per call, median of
 ;; rounds batches, on this shell's real PATH.
 (require '[skal.state :as st]
          '[skal.programs :as programs]

@@ -2,8 +2,9 @@
   "skal.width against Ghostty: random text of the hard cases (emoji ZWJ
   sequences, variation selectors, flags, skin tones, keycaps, Hangul jamo,
   Indic conjuncts, combining marks, controls, escape sequences, any code
-  point) measures as libghostty-vt measures it (test/ghostty_width.py
-  oracle). Skipped when there is no libghostty-vt."
+  point) measures as libghostty-vt measures it (build/ghostty-probe oracle,
+  test/ghostty/probe.zig; $GHOSTTY_PROBE names another). Skipped when there
+  is no probe."
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [cheshire.core :as json]
@@ -50,19 +51,22 @@
   [pieces]
   (map #(apply str (map first %)) (remove (comp second first) (partition-by second pieces))))
 
-(def ^:private script (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "ghostty_width.py")))
+(def ^:private probe
+  (or (System/getenv "GHOSTTY_PROBE")
+      (str (fs/path (fs/parent (fs/parent (fs/parent (fs/absolutize *file*)))) "build" "ghostty-probe"))))
 
 (defn- oracle
-  "A running test/ghostty_width.py oracle, or nil without libghostty-vt."
+  "A running ghostty-probe oracle, or nil without the probe."
   []
-  (let [proc (p/process ["python3" "-I" script "oracle"] {:err :inherit :dir (str (fs/parent script))})
-        in (io/writer (:in proc))
-        out (io/reader (:out proc))]
-    (.write in (str (json/generate-string "a") "\n"))
-    (.flush in)
-    (when (.readLine out)
-      {:proc proc
-       :width (fn [s] (.write in (str (json/generate-string s) "\n")) (.flush in) (parse-long (.readLine out)))})))
+  (when (fs/executable? probe)
+   (let [proc (p/process [probe "oracle"] {:err :inherit})
+         in (io/writer (:in proc))
+         out (io/reader (:out proc))]
+     (.write in (str (json/generate-string "a") "\n"))
+     (.flush in)
+     (when (.readLine out)
+       {:proc proc
+        :width (fn [s] (.write in (str (json/generate-string s) "\n")) (.flush in) (parse-long (.readLine out)))}))))
 
 (defn- check [prop]
   (doseq [seed (:seeds budget)]
@@ -79,7 +83,7 @@
       (check (prop/for-all [ps gen-text]
                (= (reduce + (map width (segments ps))) (w/display-width (text ps)))))
       (finally (p/destroy proc)))
-    (println "widths-match-ghostty: skipped, no libghostty-vt (guix build libghostty-vt or GHOSTTY_VT)")))
+    (println "widths-match-ghostty: skipped, no build/ghostty-probe (zig build ghostty-probe -Dghostty-vt=$(guix build libghostty-vt))")))
 
 (deftest printable-ascii-is-its-length
   (check (prop/for-all [s (gen/fmap str/join (gen/vector (gen/elements (map char (range 0x20 0x7f)))))]

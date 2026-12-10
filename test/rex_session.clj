@@ -13,7 +13,7 @@
     test/rex/golden/suggestion.<name>.txt, then checks it holds 30 ms, so a
     late redraw fails too. REXDRIVE_UPDATE=1 rewrites the goldens.
 
-  Run: bb test/rex_session.clj. rexdrive comes from REXDRIVE or :rexdrive
+  Run: snabb test/rex_session.clj. rexdrive comes from REXDRIVE or :rexdrive
   in local.edn, else beside :rexmux-test, else ~/guix's
   desktop/build/rexdrive/src; exits 2 when there is none."
   (:require [babashka.classpath :as cp]
@@ -31,7 +31,7 @@
 (cp/add-classpath rexdrive-src)
 (require '[rexdrive :as rd])
 
-(def skal [(str (fs/which "bb")) "-cp" (str root "/src") "-m" "skal.main"])
+(def skal [(str (fs/which "snabb")) "-cp" (str root "/src") "-m" "skal.main"])
 
 (defn jobctl [home]
   {:name "jobctl" :cmd skal :cwd root :size [100 30]
@@ -43,7 +43,7 @@
            [:type "sleep 30"] [:key "enter"] [:fg "sleep"]
            [:key "ctrl+z"] [:screen "[1] stopped"] [:raw]
            [:type "fg"] [:key "enter"] [:fg "sleep"]
-           [:key "ctrl+c"] [:fg "bb"] [:raw]
+           [:key "ctrl+c"] [:fg "snabb"] [:raw]
            [:type "echo code=$?"] [:key "enter"] [:screen "code=130"]
            ;; Alt+Space is a common multiplexer prefix; in skal it must do
            ;; nothing, so the next x is typed in insert mode, not a delete.

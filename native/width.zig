@@ -1,8 +1,8 @@
 //! skal.width in Zig, for build/skal: display-width and cut as natives
 //! (skal.native/display-width, skal.native/cut), by the same rules and the
-//! same table as src/skal/width.clj, which bb and snabb-bb run. The table,
+//! same table as src/skal/width.clj, which snabb runs. The table,
 //! src/skal/width_table.clj (generated from Ghostty by
-//! test/ghostty_width.py), is parsed at compile time. bench/main.zig checks
+//! build/ghostty-probe table), is parsed at compile time. bench/main.zig checks
 //! the two agree on random text before it measures them.
 const std = @import("std");
 const table_src = @import("embedded").width_table;

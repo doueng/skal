@@ -2,14 +2,14 @@
   "Model-based test of job control: random traces of verify/quint/jobs.qnt
   (module jobs) replayed on the real skal.exec (run-line, foreground!, fg!,
   bg!, reap-jobs!) with real sleep processes. It must run on a terminal of
-  its own, so ./check.sh starts it in bench/pty.py; it acts as the terminal
+  its own, so ./check.sh starts it in bench/pty.clj; it acts as the terminal
   too, sending Ctrl+C and Ctrl+Z as the kernel would, SIGINT and SIGTSTP to
   the terminal's foreground group. After each step it compares what the
   shell can see: who owns the terminal (tcgetpgrp), the job table after a
   prompt, the exit code of a foreground job, and the jobs reported finished.
   Writes {:traces :steps :divergences} to $JOBS_MBT_OUT.
 
-  bb -cp src:test test/jobs_mbt.clj (on a terminal)"
+  snabb -cp src:test test/jobs_mbt.clj (on a terminal)"
   (:require [clojure.string :as str]
             [skal.exec :as exec]
             [skal.parse :as parse]
