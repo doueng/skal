@@ -42,7 +42,11 @@ The prompt leads with λ; `(set-prompt-symbol! "$")` in
 `~/.config/skal/init.clj` picks another symbol, and `set-prompt!` replaces
 the prompt.
 
-Type `help` at the prompt. `./check.sh` runs the tests.
+Type `help` at the prompt. `./check.sh` runs the tests. The timing gates
+(the microbenchmarks against bench/baseline.json, skal.width's 1 us budget and
+bench/bench.clj against fish and nu, held to bench/budgets.edn) fail on a
+machine loaded by other work, so they are not in it: run `./check.sh --perf`
+by hand on a quiet machine.
 
 ## Licence
 

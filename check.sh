@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# skal's checks: unit and property tests, a scripted terminal session
-# (job control, Ctrl+C, Ctrl+Z), the native build's microbenchmarks
-# (bench/main.zig, zig build perf), then the benchmarks and their budgets
-# (bench/budgets.edn). QUICK=1 runs fewer benchmark rounds.
+# skal's checks: unit and property tests, scripted terminal sessions
+# (job control, Ctrl+C, Ctrl+Z), and that the native build's microbenchmarks
+# allocate nothing where none is allowed. QUICK=1 skips TLC.
+# Timings are not gated here: a machine loaded by other work fails them
+# (T436). ./check.sh --perf runs them alone, by hand, on a quiet machine
+# (QUICK=1 for fewer rounds):
+#   zig build perf      microbenchmarks against bench/baseline.json
+#   skal.width          a line of ASCII and a seen prompt under 1 us
+#   bench/bench.clj     skal against fish and nu, held to bench/budgets.edn
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 # Zig keeps its own cache (musl, compiler_rt, snabb's C libraries): minutes
@@ -13,34 +18,21 @@ export XDG_DATA_HOME=$(mktemp -d)
 export XDG_CACHE_HOME=$XDG_DATA_HOME/cache
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 
-echo '== snabb only (snabb-only: no Python, no bb)'
-# snabb-only comes from ~/guix (desktop/bin); elsewhere this step is skipped.
-if command -v snabb-only >/dev/null; then snabb-only; else echo 'SKIPPED: no snabb-only on PATH'; fi
-
-echo '== tests'
-snabb -cp src:test -m skal.test-runner
-
-echo '== native build reaches into no other project (virke-guard)'
 # deps/snabb links a snabb checkout, as Tern and segel's do; Zig 0.17.1 from its zig.scm.
 if [ ! -e deps/snabb ] && [ -d ../snabb ]; then mkdir -p deps && ln -sfn "$PWD/../snabb" deps/snabb; fi
-if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
-  guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig build test
-  # build/ghostty-probe (test/ghostty/probe.zig): Ghostty's widths and screens
-  # for width_test and width_session, from the newest libghostty-vt in the store
-  # (GHOSTTY_VT_PREFIX names another; guix build libghostty-vt adds one).
-  gvt=${GHOSTTY_VT_PREFIX:-$(ls -td /gnu/store/*-libghostty-vt-*/ 2>/dev/null | head -1)}
-  if [ -n "$gvt" ] && [ -e "$gvt/lib/libghostty-vt.a" ]; then
-    guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig build ghostty-probe -p build -Dghostty-vt="$gvt"
-  fi
-  echo '== microbenchmarks on snabb (bench/main.zig): no allocation where none is allowed, no regression'
+zig() { guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig "$@"; }
+
+# The timed gates, run only by ./check.sh --perf.
+perf_gates() {
+  if ! command -v guix >/dev/null || [ ! -e deps/snabb/zig.scm ]; then echo 'SKIPPED: needs guix and deps/snabb'; return; fi
+  echo '== microbenchmarks on snabb (bench/main.zig): no regression'
   # Instructions and allocations per op against bench/baseline.json (zig build
-  # bench -- --save-baseline after a change meant to move them); QUICK skips
-  # the regression gate. Before measuring, bench/main.zig checks that
-  # native/width.zig and skal.width's Clojure agree on 5000 random strings.
-  # Then skal.width's own budget: a line of ASCII and a prompt seen before
-  # take under 1 us, natively (build/skal) and in Clojure (snabb).
-  if [ -n "${QUICK:-}" ]; then steps=check-allocations; else steps='check-allocations perf'; fi
-  guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig build $steps
+  # bench -- --save-baseline after a change meant to move them). Before
+  # measuring, bench/main.zig checks that native/width.zig and skal.width's
+  # Clojure agree on 5000 random strings. Then skal.width's own budget: a
+  # line of ASCII and a prompt seen before take under 1 us, natively
+  # (build/skal) and in Clojure (snabb).
+  zig build perf
   snabb -e '(let [rs (-> (slurp (str (or (System/getenv "XDG_STATE_HOME") (str (System/getProperty "user.home") "/.local/state")) "/virke/bench/skal/latest.json"))
                       cheshire.core/parse-string (get "results"))
                over (for [n ["width/ascii-60" "width/prompt-lambda-60" "clj-width/ascii-60" "clj-width/prompt-lambda-60"]
@@ -49,6 +41,35 @@ if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
                       n)]
            (when (seq over) (println "over the 1 us budget, or not measured:" over) (System/exit 1))
            (println "skal.width under 1 us"))'
+  echo '== benchmarks (bench/bench.clj, bench/budgets.edn)'
+  snabb bench/bench.clj ${QUICK:+--quick}
+  echo 'perf gates pass'
+}
+if [ "${1:-}" = --perf ]; then perf_gates; exit; fi
+if [ -n "${1:-}" ]; then echo 'usage: ./check.sh [--perf]'; exit 2; fi
+
+echo '== snabb only (snabb-only: no Python, no bb)'
+# snabb-only comes from ~/guix (desktop/bin); elsewhere this step is skipped.
+if command -v snabb-only >/dev/null; then snabb-only; else echo 'SKIPPED: no snabb-only on PATH'; fi
+
+echo '== tests'
+snabb -cp src:test -m skal.test-runner
+
+echo '== native build reaches into no other project (virke-guard)'
+if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
+  zig build test
+  # build/ghostty-probe (test/ghostty/probe.zig): Ghostty's widths and screens
+  # for width_test and width_session, from the newest libghostty-vt in the store
+  # (GHOSTTY_VT_PREFIX names another; guix build libghostty-vt adds one).
+  gvt=${GHOSTTY_VT_PREFIX:-$(ls -td /gnu/store/*-libghostty-vt-*/ 2>/dev/null | head -1)}
+  if [ -n "$gvt" ] && [ -e "$gvt/lib/libghostty-vt.a" ]; then
+    zig build ghostty-probe -p build -Dghostty-vt="$gvt"
+  fi
+  echo '== microbenchmarks on snabb (bench/main.zig): no allocation where none is allowed'
+  # Counts, not times; the regression gate is ./check.sh --perf's. Before
+  # measuring, bench/main.zig checks that native/width.zig and skal.width's
+  # Clojure agree on 5000 random strings.
+  zig build check-allocations
 else echo 'SKIPPED: needs guix and deps/snabb'; fi
 
 echo '== pbcopy and pbpaste in a pty (a headless Wayland compositor, OSC 52)'
@@ -200,5 +221,3 @@ echo '== Rex pane: job control, and the autosuggestion stays on the input line'
 status=0; snabb test/rex_session.clj || status=$?
 if [ $status = 2 ]; then echo 'skip: no rexdrive (REXDRIVE or :rexdrive in local.edn)'; elif [ $status != 0 ]; then exit $status; fi
 
-echo '== benchmarks'
-snabb bench/bench.clj ${QUICK:+--quick}
