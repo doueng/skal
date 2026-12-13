@@ -9,6 +9,9 @@
 
 (def ^:private cfns (atom {}))
 
+;; *out* as the runtime started; emit! writes to fd 1 only while it is.
+(def ^:private root-out *out*)
+
 (defn- c [sym args ret & xs]
   (let [f (or (get @cfns sym) (let [f (ffi/cfn sym args ret)] (swap! cfns assoc sym f) f))]
     (apply f xs)))
@@ -67,10 +70,38 @@
 (defn width [] (first (size)))
 
 (defn emit!
-  "Writes s to the terminal at once."
+  "Writes s to the terminal at once: its UTF-8 bytes in one write(2) to fd 1
+  (repeated only for what a partial write left), after whatever *out* holds.
+  Through *out* a frame left in 8 KB write()s, and a terminal may draw
+  between them. When *out* is bound elsewhere (a test, a capture), s goes
+  there."
   [^String s]
-  (print s)
-  (flush))
+  (flush)
+  (if-not (identical? *out* root-out)
+    (do (print s) (flush))
+    (let [^bytes b (.getBytes s "UTF-8") n (alength b)]
+      (when (pos? n)
+        (ffi/with-open [a (ffi/confined-arena)]
+          (let [p (ffi/alloc a n)]
+            (ffi/write-array p :byte b)
+            (loop [off 0 tries 0]
+              (when (< off n)
+                (let [w (c "write" [:int :pointer :long] :long 1 (ffi/slice p off (- n off)) (- n off))]
+                  (cond (pos? w) (recur (+ off w) 0)
+                        ;; EINTR (a signal) or EAGAIN: the rest again, a while;
+                        ;; a closed terminal (EIO, EBADF) gives up.
+                        (< tries 100) (do (Thread/sleep 1) (recur off (inc tries)))))))))))))
+
+(def sync-on "Opens synchronized output (DEC mode 2026)." "\u001b[?2026h")
+(def sync-off "Closes synchronized output." "\u001b[?2026l")
+
+(defn frame!
+  "Writes frame s as one write inside synchronized output, so a terminal
+  shows the screen before it or after it, never part-way; then, in the same
+  write, codes after it that draw nothing (a newline, modes, the cursor)."
+  ([^String s] (frame! s nil))
+  ([^String s after]
+   (emit! (str sync-on s sync-off after))))
 
 ;; ------------------------------------------------------------ signals
 

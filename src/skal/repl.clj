@@ -220,21 +220,23 @@
     (loop []
       (doseq [l (when (some-> @preloaded realized?) (reap-jobs!))] (binding [*out* *err*] (println l)))
       (when-let [s (and @ran? (resume-report true))] (term/emit! s))
-      (when-let [e (prompt/take-early! (term/width))] (term/emit! e))
-      (term/raw!)
-      (let [line (try (editor/read-line! (prompt-str) ctx)
+      ;; The editor's first frame moves back over the instant prompt and
+      ;; draws over it: one write, never an erased prompt between two.
+      (let [early (prompt/take-early! (term/width))
+            _ (term/raw!)
+            line (try (editor/read-line! (prompt-str) (assoc ctx :early early))
                       ;; A failing key, completion or colour must not end the shell.
-                      (catch Throwable e (prompt/restore-tty!) (print-error e) ""))]
+                      (catch Throwable e (prompt/restore-tty!) (term/emit! cursor-command) (print-error e) ""))]
         (prompt/restore-tty!)
         ;; A Ctrl+C meant for a line that ended may have left the flag set;
         ;; it would end the next wait with InterruptedException and the shell.
         (Thread/interrupted)
         (if (nil? line)
           (if (may-exit?)
-            (do (term/emit! cursor-command) (hangup-jobs!) @st/last-exit)
+            ;; The editor's last frame gave the command its cursor.
+            (do (hangup-jobs!) @st/last-exit)
             (recur))
           (do
-            (term/emit! cursor-command)
             (reset! ran? (not (str/blank? line)))
             (let [t0 (System/currentTimeMillis)
                   cwd-before @st/cwd

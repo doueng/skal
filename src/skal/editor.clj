@@ -400,36 +400,49 @@
   "Reads one line on the terminal after printing prompt. Returns the line,
   \"\" for Ctrl+C, or nil at Ctrl+D on an empty line or the end of input.
   ctx: as handle's, plus :tries (insert and normal mode), :spans,
-  :edit-state (a fresh skal.edit state), and :effect, called with an
-  effect and the state, returning the state after it."
+  :edit-state (a fresh skal.edit state), :effect, called with an effect
+  and the state, returning the state after it, and :early, codes that move
+  back over the instant prompt (skal.prompt/take-early!) or nil.
+
+  Each step reaches the terminal as one frame (term/frame!) drawn over the
+  last: the instant prompt's handoff with the head, a cursor shape for a
+  new mode, Ctrl+L's move home, and Enter's newline all go in the frame
+  they belong to, so a terminal never shows a step half done."
   [prompt ctx]
   (let [i (str/last-index-of prompt "\n")
         head (if i (subs prompt 0 (inc i)) "")
         tail (if i (subs prompt (inc i)) prompt)
         row (atom 0)
-        draw! (fn [es]
+        shown-mode (atom nil)
+        draw! (fn [es {:keys [start? clear? end]}]
                 (let [[w h] (term/size)
+                      mode (if (= :normal (:mode es)) :normal :insert)
+                      _ (when clear? (reset! row 0))
                       {:keys [out] r :row} (screen/render (assoc (view es (assoc ctx :prompt tail :width w :height h)) :prev-row @row))]
                   (reset! row r)
-                  (term/emit! out)))]
-    (term/emit! (str cursor-insert head "\u001b[?2004h"))
+                  (term/frame! (str (when start? (:early ctx))
+                                    (when clear? "\u001b[H\u001b[2J")
+                                    (when (or start? clear?) (screen/over head w))
+                                    (when start? "\u001b[?2004h")
+                                    (when (not= mode @shown-mode)
+                                      (reset! shown-mode mode)
+                                      (if (= :normal mode) cursor-normal cursor-insert))
+                                    out)
+                               end)))]
     ;; The empty line draws before the edit state exists: at the first
     ;; prompt, (:edit-state ctx) waits for the rest of skal to load.
-    (draw! (fresh {:buf "" :cur 0}))
+    (draw! (fresh {:buf "" :cur 0}) {:start? true})
     (let [es0 (fresh ((:edit-state ctx)))]
       (loop [es es0]
         (let [key (term/read-key ((:tries ctx) (:mode es)))
               nx (handle es key (if (or (:comp es) (:search es) (= key [:action :search-backward])) (let [[w h] (term/size)] (assoc ctx :width w :height h)) ctx))
               nx (reduce (fn [s fx] ((:effect ctx) fx s)) nx (:fx nx))]
-          (when (not= (:mode es) (:mode nx))
-            (term/emit! (if (= :normal (:mode nx)) cursor-normal cursor-insert)))
           (cond
             (:done nx)
-            (do (draw! nx)
-                (term/emit! "\r\n\u001b[?2004l")
+            (do (draw! nx {:end (str "\r\n\u001b[?2004l" cursor-command)})
                 (let [[how line] (:done nx)]
                   (case how :accept line :cancel "" :eof nil)))
             (some #{:clear-screen} (:fx nx))
-            (do (term/emit! (str "\u001b[H\u001b[2J" head)) (reset! row 0) (draw! nx) (recur nx))
+            (do (draw! nx {:clear? true}) (recur nx))
             :else
-            (do (when-not (term/input-waiting?) (draw! nx)) (recur nx))))))))
+            (do (when-not (term/input-waiting?) (draw! nx {})) (recur nx))))))))

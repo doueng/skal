@@ -47,14 +47,14 @@
 
 (defn erase-code
   "The escape codes that move from the end of printed prompt p back to its
-  first column and clear to the end of the screen, on a terminal width
-  columns wide."
+  first column, on a terminal width columns wide. Nothing is erased: the
+  editor's first frame draws over it in place and clears what is left."
   [p width]
   (let [width (max 1 width)
         rows (reduce + (for [line (str/split p #"\n" -1)]
                          (max 1 (quot (+ (width/display-width line) (dec width)) width))))
         up (dec rows)]
-    (str "\r" (when (pos? up) (str "\u001b[" up "A")) "\u001b[J")))
+    (str "\r" (when (pos? up) (str "\u001b[" up "A")))))
 
 (defonce ^{:doc "Puts back the terminal modes main found (echo on); set by main."}
   restore-tty (atom nil))
@@ -62,7 +62,7 @@
 (defn restore-tty! [] (when-let [f @restore-tty] (f)))
 
 (defn take-early!
-  "The erase code for the instant prompt, once, after turning the
+  "The codes back over the instant prompt, once, after turning the
   terminal's echo back on; nil when none was printed."
   [width]
   (restore-tty!)

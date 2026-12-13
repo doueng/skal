@@ -225,9 +225,11 @@
         vis-cols (vec (take (max 1 (quot (- w 2) (+ col-w 2)))
                             (drop (max 0 (- sel-col 3)) (map-indexed vector cols))))
         sb (StringBuilder.)]
-    (.append sb "\u001b[H\u001b[2J")
+    ;; Home, then each line over the last frame's (ESC[K after it, ESC[J
+    ;; after the last): never a cleared screen between two frames.
+    (.append sb "\u001b[H")
     ;; Top breadcrumb bar
-    (.append sb (str "\u001b[1;36m" (width/cut (str " explore: " crumbs "  (" nrows " rows)") (dec w)) "\u001b[0m\r\n"))
+    (.append sb (str "\u001b[1;36m" (width/cut (str " explore: " crumbs "  (" nrows " rows)") (dec w)) "\u001b[0m\u001b[K\r\n"))
     ;; Column header
     (doseq [[ci ck] vis-cols]
       (let [mark (when (= ck (:sort-col cur)) (if (= :desc (:sort-dir cur)) " ▼" " ▲"))
@@ -237,7 +239,7 @@
         (.append sb hdr)
         (.append sb pad)
         (.append sb "\u001b[0m  ")))
-    (.append sb "\r\n")
+    (.append sb "\u001b[K\r\n")
     ;; Rows
     (doseq [ri (range top (min nrows (+ top body-rows)))]
       (let [{:keys [row]} (nth visible ri)
@@ -252,7 +254,10 @@
             (.append sb txt)
             (.append sb pad)
             (.append sb "\u001b[0m  ")))
-        (.append sb "\r\n")))
+        (.append sb "\u001b[K\r\n")))
+    ;; The rows below the last, down to the footer, cleared one by one.
+    (dotimes [_ (- body-rows (max 0 (- (min nrows (+ top body-rows)) top)))]
+      (.append sb "\u001b[K\r\n"))
     ;; Filter / path / help footer
     (.append sb (str "\u001b[" (dec h) ";1H\u001b[2m"
                      (width/cut (if (:filtering? st)
@@ -260,10 +265,10 @@
                                   (str " path: " (access-path st)
                                        (when-not (str/blank? (:filter-text st)) (str "  filter=" (:filter-text st)))))
                                 (dec w))
-                     "\u001b[0m\r\n"))
+                     "\u001b[0m\u001b[K\r\n"))
     (.append sb (str "\u001b[2m"
                      (width/cut " j/k:row  h/l:col  Enter:drill  u/BS:up  /:filter  s:sort  y:yank-path  q:quit" (dec w))
-                     "\u001b[0m"))
+                     "\u001b[0m\u001b[J"))
     (str sb)))
 
 ;; ------------------------------------------------------------ interactive loop
@@ -346,7 +351,7 @@
            (let [[w h] (term/size)
                  w (if (pos? w) w 100)
                  h (if (pos? h) h 30)]
-             (term/emit! (render-frame st w h))
+             (term/frame! (render-frame st w h))
              (let [k (decode-key System/in)
                    nx (step-key st k (max 1 (- h 5)))]
                (if-let [[kind payload] (:done nx)]

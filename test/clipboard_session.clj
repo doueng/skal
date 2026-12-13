@@ -61,7 +61,9 @@
   [s line]
   (let [from (.length ^StringBuilder (:buf s))]
     (send! s (str line "\r"))
-    (let [end (wait-for s mark (+ from (count (->b line))))]
+    ;; The line's last frame ends bracketed paste; the next prompt follows.
+    (let [ran (wait-for s "\u001b[?2004l" from)
+          end (wait-for s mark ran)]
       (subs (str (:buf s)) from end))))
 
 (defn- settle!

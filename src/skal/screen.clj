@@ -69,6 +69,23 @@
   [w width]
   (max 1 (quot (+ w (dec width)) width)))
 
+(def ^:private el (str esc "[K"))
+
+(defn- eol
+  "What ends a line w columns wide on a terminal width columns wide before
+  the next: ESC[K, which clears what the old frame left after it; nothing
+  when the line fills its last row, where ESC[K would erase the last
+  character (the cursor waits on it to wrap)."
+  [w width]
+  (if (and (pos? w) (zero? (mod w width))) "" el))
+
+(defn over
+  "Lines s (ending in newlines, as a prompt's head) drawn over what is
+  there: each line cleared after its text."
+  [s width]
+  (let [width (max 1 width)]
+    (str/replace s #"([^\n]*)\n" #(str (%1 1) (eol (cols (%1 1)) width) "\n"))))
+
 (defn render
   "The redraw. opts: :prompt (the prompt's last line), :cont (the prompt of
   each further line), :buf, :cur, :spans, :suggestion (dim text after the
@@ -84,7 +101,10 @@
         ends (conj (mapv dec (rest starts)) (count buf))
         nlines (count starts)
         sb (StringBuilder.)
-        _ (.append sb (str "\r" (when (pos? prev-row) (str esc "[" prev-row "A")) esc "[J"))
+        ;; Back to the first row and over the old frame in place: each line
+        ;; ends with ESC[K and one ESC[J follows the last, so no terminal
+        ;; frame ever shows the input erased (an ESC[J first did).
+        _ (.append sb (str "\r" (when (pos? prev-row) (str esc "[" prev-row "A"))))
         ;; Each logical line: its prefix and text; widths decide the rows.
         layout (loop [k 0 row 0 acc []]
                  (if (= k nlines)
@@ -99,15 +119,16 @@
                      (.append sb ^String pre)
                      (.append sb ^String (paint buf styles a b))
                      (when sug (.append sb (str esc "[2m" sug esc "[0m")))
-                     (cond last? (when full? (.append sb " \r"))
-                           :else (.append sb "\n"))
+                     (cond last? (do (when full? (.append sb " \r")) (.append sb el))
+                           :else (.append sb (str (eol w width) "\n")))
                      (recur (inc k) (+ row rows) (conj acc {:a a :b b :row row :pre pre})))))
         input-rows (let [{:keys [row]} (peek layout)
                          k (dec nlines)
                          w (+ (cols (:pre (peek layout))) (text-cols buf (starts k) (ends k)) (if suggestion (cols suggestion) 0))]
                      (+ row (if (and (pos? w) (zero? (mod w width))) (inc (quot w width)) (rows-of w width))))
         below (vec (remove nil? below))
-        _ (doseq [l below] (.append sb (str "\n" (width/cut (str l) (dec width)) esc "[0m")))
+        _ (doseq [l below] (.append sb (str "\n" (width/cut (str l) (dec width)) esc "[0m" el)))
+        _ (.append sb (str esc "[J"))
         end-row (+ (dec input-rows) (count below))
         ;; The cursor: its logical line, and the columns before it there.
         k (or (last (keep-indexed (fn [i s] (when (<= s cur) i)) starts)) 0)
