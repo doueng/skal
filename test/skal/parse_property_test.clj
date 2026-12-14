@@ -13,8 +13,14 @@
 
 (def budget {:seeds [1 2 3] :trials 200})
 
-(defn- word-text [parts]
-  (apply str (for [p parts] (or (:lit p) (:q p) (:glob p) (when (:var p) (str "$" (:var p)))))))
+(defn- word-text
+  "The text of a word's PARTS. The generator writes no unquoted $, *, ? or [,
+  so a :var or :glob part means the parser expanded inside quotes or an
+  escape; it reads as ::expanded, which matches no expected word."
+  [parts]
+  (if (some #(or (:var %) (:glob %)) parts)
+    ::expanded
+    (apply str (map #(or (:lit %) (:q %)) parts))))
 
 (defn check
   "A generated command line parses back to the words and connectors it was

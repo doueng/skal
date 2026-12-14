@@ -150,6 +150,8 @@
 
 (deftest preview-never-accepts-unsafe-pipelines
   (ensure-user-api!)
+  ;; The positive half, so a preview that refuses everything fails here.
+  (is (preview/safe-pipeline? (parse/parse "ls | select :name")))
   (doseq [seed (:seeds budget)]
     (let [r (tc/quick-check
              (:trials budget)
