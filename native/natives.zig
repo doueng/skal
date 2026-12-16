@@ -12,6 +12,7 @@ const Value = api.value.Value;
 const E = api.err.Error;
 /// Display width as Ghostty draws it; bench/main.zig checks it against skal.width.
 pub const width = @import("width.zig");
+const sgtg2 = @import("sgtg2.zig");
 
 // ---------------------------------------------------------------- native functions
 
@@ -157,6 +158,19 @@ fn cutF(args: []Value) E!Value {
     return if (n == b.len) args[0] else api.str.fromBytes(b[0..n]);
 }
 
+/// (skal.native/sgtg2-active?): true when publishing natively over SGTG v2 SHM.
+fn sgtg2ActiveF(args: []Value) E!Value {
+    if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-active?", .{args.len});
+    return if (sgtg2.global.isActive()) .true_ else .false_;
+}
+
+/// (skal.native/sgtg2-put-value! edn-str): publish bounded *1..*3 EDN snapshot to kaj.
+fn sgtg2PutValueF(args: []Value) E!Value {
+    if (args.len != 1) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-put-value!", .{args.len});
+    if (!args[0].is(.string)) return api.err.throwf(.IllegalArgumentException, "sgtg2-put-value! takes an EDN string", .{});
+    return if (sgtg2.global.putValueSnapshot(api.str.bytesOf(args[0]))) .true_ else .false_;
+}
+
 /// Defines the natives in the skal.native namespace.
 pub fn register() !void {
     const native_ns = try api.ns.findOrCreateNs(try api.ns.intern(null, "skal.native"));
@@ -165,6 +179,8 @@ pub fn register() !void {
     _ = try api.ns.defNative(native_ns, "proc-info", try api.builtins.makeNative("skal.native/proc-info", procInfoF));
     _ = try api.ns.defNative(native_ns, "display-width", try api.builtins.makeNative("skal.native/display-width", displayWidthF));
     _ = try api.ns.defNative(native_ns, "cut", try api.builtins.makeNative("skal.native/cut", cutF));
+    _ = try api.ns.defNative(native_ns, "sgtg2-active?", try api.builtins.makeNative("skal.native/sgtg2-active?", sgtg2ActiveF));
+    _ = try api.ns.defNative(native_ns, "sgtg2-put-value!", try api.builtins.makeNative("skal.native/sgtg2-put-value!", sgtg2PutValueF));
 }
 
 /// Every embedded skal namespace, for snabb.embed's libs.

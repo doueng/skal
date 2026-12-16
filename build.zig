@@ -26,7 +26,9 @@ pub fn build(b: *std.Build) void {
     // .tracy too, so snabb's virke is skal's and sys exists once.
     const snabb = b.dependency("snabb", .{ .target = target, .release = optimize != .debug, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir, .tracy = tracy }).module("snabb");
     const virke = b.dependency("virke", .{ .target = target, .optimize = optimize, .tracy = tracy });
+    const virke_sgtg2 = b.dependency("virke_sgtg2", .{ .target = target, .optimize = optimize });
     const sys = virke.module("sys");
+    const sgtg2 = virke_sgtg2.module("sgtg2");
 
     // Expose src/skal as an import root for @embedFile in native/main.zig.
     const skal_src_mod = b.createModule(.{
@@ -46,6 +48,7 @@ pub fn build(b: *std.Build) void {
         .imports = &.{
             .{ .name = "snabb", .module = snabb },
             .{ .name = "sys", .module = sys },
+            .{ .name = "sgtg2", .module = sgtg2 },
             .{ .name = "embedded", .module = skal_src_mod },
         },
     });
@@ -73,6 +76,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "snabb", .module = snabb_rel },
             // snabb's own sys: one module, whatever mode snabb's virke has.
             .{ .name = "sys", .module = snabb_rel.import_table.get("sys").? },
+            .{ .name = "sgtg2", .module = virke_sgtg2.module("sgtg2") },
             .{ .name = "embedded", .module = bench_skal_src },
         },
     });
@@ -85,9 +89,21 @@ pub fn build(b: *std.Build) void {
         .imports = &.{ .{ .name = "snabb", .module = snabb_rel }, .{ .name = "natives", .module = natives } },
     });
 
-    // deps/snabb until snabb is a pinned package too.
-    const test_step = b.step("test", "that skal reaches into no other project, and native/width.zig's tests");
-    test_step.dependOn(@import("virke").guard(b, virke, &.{"deps/snabb"}));
+    // deps/snabb and deps/virke until pinned packages are pushed.
+    const test_step = b.step("test", "that skal reaches into no other project, and native/width.zig + native/sgtg2.zig tests");
+    test_step.dependOn(@import("virke").guard(b, virke, &.{ "deps/snabb", "deps/virke" }));
+
+    const sgtg2_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("native/sgtg2.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "sys", .module = sys },
+            .{ .name = "sgtg2", .module = sgtg2 },
+        },
+    }) });
+    test_step.dependOn(&b.addRunArtifact(sgtg2_tests).step);
 
     // native/width.zig's own tests run in zig build test.
     const width_tests = b.addTest(.{ .root_module = b.createModule(.{

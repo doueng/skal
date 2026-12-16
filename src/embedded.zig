@@ -42,6 +42,7 @@ pub const libs = [_]Lib{
     .{ .name = "skal.editor", .src = @embedFile("skal/editor.clj") },
     .{ .name = "skal.prompt", .src = @embedFile("skal/prompt.clj") },
     .{ .name = "skal.resume", .src = @embedFile("skal/resume.clj") },
+    .{ .name = "skal.sgtg2", .src = @embedFile("skal/sgtg2.clj") },
     .{ .name = "skal.guixenv", .src = @embedFile("skal/guixenv.clj") },
     .{ .name = "skal.run", .src = @embedFile("skal/run.clj") },
     .{ .name = "skal.repl", .src = @embedFile("skal/repl.clj") },
