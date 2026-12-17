@@ -4,10 +4,10 @@
   (:require [babashka.fs :as fs]
             [clojure.string :as str]
             [clojure.test :refer [deftest is]]
-            [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
             [skal.exec :as ex]
+            [skal.pbt :as pbt]
             [skal.programs :as programs]
             [skal.state :as st])
   (:import [java.nio.file.attribute FileTime]))
@@ -21,10 +21,10 @@
          (finally (reset! st/env old) (reset! st/cwd old-cwd)))))
 
 (defn- touch-dir!
-  "Moves dir's mtime on, as adding or removing a file does, by more than its
-  resolution."
-  [dir]
-  (fs/set-last-modified-time dir (FileTime/fromMillis (+ (* 2000 (rand-int 1000000)) (System/currentTimeMillis)))))
+  "Moves dir's mtime forward deterministically via monotonic clock atom `clock`."
+  [clock dir]
+  (let [t (swap! clock + 2000)]
+    (fs/set-last-modified-time dir (FileTime/fromMillis t))))
 
 (defn- prog! [f mode]
   (spit f "#!/bin/sh\necho ran\n")
@@ -86,32 +86,42 @@
 (def ^:private names ["a" "b" "c"])
 (def ^:private mutable ["d0" "d1" "d2"])
 
-(def ^:private gen-op
+(defn- gen-op
+  "Parameterized op generator (no such-that!): chmod-x only included when allow-chmod? is true."
+  [allow-chmod?]
   (gen/one-of
-   [(gen/tuple (gen/return :add) (gen/elements mutable) (gen/elements names) (gen/elements [:x :plain]))
-    (gen/tuple (gen/return :rm) (gen/elements mutable) (gen/elements names))
-    (gen/tuple (gen/return :chmod) (gen/elements mutable) (gen/elements names))
-    (gen/tuple (gen/return :switch) (gen/elements ["s0" "s1"]))
-    (gen/tuple (gen/return :path) (gen/vector (gen/elements (conj mutable "profile" "missing" "")) 0 6))
-    (gen/tuple (gen/return :hash-r))
-    (gen/tuple (gen/return :run) (gen/elements names))]))
+   (cond-> [(gen/tuple (gen/return :add) (gen/elements mutable) (gen/elements names) (gen/elements [:x :plain]))
+            (gen/tuple (gen/return :rm) (gen/elements mutable) (gen/elements names))
+            (gen/tuple (gen/return :mkdir) (gen/elements ["late0" "late1"]))
+            (gen/tuple (gen/return :switch) (gen/elements ["s0" "s1"]))
+            (gen/tuple (gen/return :path) (gen/vector (gen/elements (into mutable ["profile" "late0" "late1" "missing" ""])) 0 6))
+            (gen/tuple (gen/return :hash-r))
+            (gen/tuple (gen/return :run) (gen/elements names))]
+     allow-chmod?
+     (conj (gen/tuple (gen/return :chmod-x) (gen/elements mutable) (gen/elements names) (gen/elements [:x :plain]))))))
 
 (def ^:private gen-store
   (gen/vector (gen/tuple (gen/elements ["s0" "s1"]) (gen/elements names)) 0 4))
 
 (defn- apply-op!
   "Does op to the tree at root and PATH. Adding or removing a file moves the
-  folder's mtime as the kernel does; chmod does not."
-  [root [k a b c]]
+  folder's mtime deterministically; chmod-x does not."
+  [clock root [k a b c]]
   (let [p #(str (fs/path root %))]
+    (pbt/reached! k)
     (case k
-      :add (do (prog! (p (str a "/" b)) c) (touch-dir! (p a)))
-      :rm (when (fs/exists? (p (str a "/" b))) (fs/delete (p (str a "/" b))) (touch-dir! (p a)))
-      :chmod (let [f (p (str a "/" b))] (when (fs/exists? f) (fs/set-posix-file-permissions f "rwxr-xr-x")))
+      :add (do (prog! (p (str a "/" b)) c) (touch-dir! clock (p a)))
+      :rm (when (fs/exists? (p (str a "/" b))) (fs/delete (p (str a "/" b))) (touch-dir! clock (p a)))
+      :mkdir (when-not (fs/exists? (p a))
+               (fs/create-dirs (p a))
+               (prog! (p (str a "/a")) :x)
+               (touch-dir! clock (p a)))
+      :chmod-x (let [f (p (str a "/" b))]
+                 (when (fs/exists? f)
+                   (fs/set-posix-file-permissions f (if (= c :x) "rwxr-xr-x" "rw-r--r--"))))
       :switch (guix-profile! (p "profile") (p a))
       :path (swap! st/env assoc "PATH" (str/join ":" (map #(if (= "" %) "" (p %)) a)))
       :hash-r (programs/hash-table "-r")
-      ;; Running looks a command up and remembers it for typing.
       :run (ex/resolve-command a false true))))
 
 (defn- agrees?
@@ -127,33 +137,35 @@
   (rechecking every time) when typing? is true, else as running a line does."
   [store ops typing?]
   (let [root (fs/create-temp-dir {:prefix "skal-prop-"})
+        clock (atom 1700000000000)
         old @st/env]
     (try
       (doseq [d (concat mutable ["s0" "s1"])] (fs/create-dirs (fs/path root d)))
       (doseq [[s n] store] (prog! (str (fs/path root s n)) :x))
       (guix-profile! (str (fs/path root "profile")) (str (fs/path root "s0")))
       (fs/set-last-modified-time (fs/path root "s1") (FileTime/fromMillis 1000))
-      (swap! st/env assoc "PATH" (str/join ":" (map #(str (fs/path root %)) (conj mutable "profile"))))
+      (swap! st/env assoc "PATH" (str/join ":" (map #(str (fs/path root %)) (conj mutable "profile" "late0"))))
       (programs/hash-table "-r")
       (every? (fn [op]
-                (apply-op! root op)
+                (apply-op! clock root op)
                 (if typing?
                   (binding [programs/*recheck-ms* 0] (agrees? true))
                   (agrees? false)))
               ops)
       (finally (reset! st/env old) (programs/hash-table "-r") (fs/delete-tree root)))))
 
-(defn- check [p]
-  (doseq [seed [1 2 3]]
-    (let [r (tc/quick-check 60 p :seed seed)]
-      (is (:pass? r) (pr-str (select-keys r [:seed :shrunk]))))))
-
 (deftest lookup-equals-a-fresh-scan-while-typing
-  ;; Without chmod: a chmod moves no mtime, so typing may miss it until a run.
-  (check (prop/for-all [store gen-store
-                        ops (gen/vector (gen/such-that #(not= :chmod (first %)) gen-op) 1 12)]
-           (run-ops store ops true))))
+  (pbt/check!
+   (prop/for-all [store gen-store
+                  ops (gen/vector (gen-op false) 1 12)]
+     (run-ops store ops true))
+   {:trials 50 :ns 'skal.programs-test
+    :reach #{:add :rm :mkdir :switch :path :hash-r :run}}))
 
 (deftest lookup-equals-a-fresh-scan-when-running
-  (check (prop/for-all [store gen-store ops (gen/vector gen-op 1 16)]
-           (run-ops store ops false))))
+  (pbt/check!
+   (prop/for-all [store gen-store
+                  ops (gen/vector (gen-op true) 1 16)]
+     (run-ops store ops false))
+   {:trials 50 :ns 'skal.programs-test
+    :reach #{:add :rm :mkdir :chmod-x :switch :path :hash-r :run}}))

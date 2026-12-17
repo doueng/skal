@@ -6,10 +6,10 @@
             [babashka.process :as p]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
-            [clojure.test.check :as tc]
             [clojure.test.check.generators :as gen]
             [clojure.test.check.properties :as prop]
-            [skal.fuzzy :as f]))
+            [skal.fuzzy :as f]
+            [skal.pbt :as pbt]))
 
 (def corpus
   "History, oldest first: paths, flags, camelCase, digits, punctuation,
@@ -62,39 +62,84 @@
   (let [{:keys [pos]} (f/match (f/parse "x42") "(def x\n  42)")]
     (is (= [5 9 10] pos) "indices count the newline")))
 
+;; ------------------------------------------------------------ dynamic corpus & invariants
+
+(def ^:private gen-dyn-line
+  (gen/fmap #(str/join " " %)
+            (gen/vector (gen/elements ["git" "status" "café" "λ" "日本語" "fooBar" "src/a_b.clj"
+                                       "hello world" "--flag=42" "make" "test" "pop"])
+                        1 4)))
+
+(def ^:private gen-dyn-corpus
+  (gen/vector gen-dyn-line 1 15))
+
+(defn- gen-term-from [lines]
+  (gen/one-of
+   [(gen/let [line (gen/elements lines)
+              start (gen/choose 0 (dec (count line)))
+              len (gen/choose 1 5)
+              keep (gen/vector gen/boolean 5)
+              upper? (gen/frequency [[5 (gen/return false)] [1 (gen/return true)]])
+              mark (gen/frequency [[6 (gen/return "")] [1 (gen/return "'")] [1 (gen/return "^")]
+                                   [1 (gen/return "!")] [1 (gen/return "!^")] [1 (gen/return "!'")]])
+              dollar? (gen/frequency [[6 (gen/return false)] [1 (gen/return true)]])]
+      (let [s (subs line start (min (count line) (+ start len)))
+            s (apply str (keep-indexed (fn [i c] (when (or (zero? i) (nth keep i true)) c)) s))
+            s (str/replace s #"[\s\\]" "")]
+        (str mark (if upper? (str/upper-case s) s) (when dollar? "$"))))
+    (gen/elements ["git\\ status" "café" "λ" "zzzz_never_matches_999"])]))
+
+(defn- gen-query-from [lines]
+  (gen/let [ts (gen/vector (gen-term-from lines) 1 3)
+            seps (gen/vector (gen/frequency [[4 (gen/return " ")] [1 (gen/return " | ")]]) 2)]
+    (apply str (first ts) (mapcat vector seps (rest ts)))))
+
+(deftest search-positions-and-ranking-invariants
+  (pbt/check!
+   (prop/for-all [[lines q] (gen/let [lines gen-dyn-corpus
+                                      q (gen-query-from lines)]
+                              [lines q])]
+     (let [cands (f/candidates lines)
+           hits (f/search cands q)
+           rank-of (into {} (map-indexed (fn [i c] [(:line c) i]) cands))]
+       (pbt/reached! (seq hits) :non-empty-hits)
+       (pbt/reached! (empty? hits) :no-hits)
+       (pbt/reached! (str/includes? q "\\ ") :escaped-space)
+       (pbt/reached! (str/includes? q " | ") :or-query)
+       (and
+        ;; Every hit's :pos is strictly increasing and within [0, count(line))
+        (every? (fn [{:keys [line pos score]}]
+                  (and (integer? score)
+                       (vector? pos)
+                       (every? #(and (integer? %) (<= 0 % (dec (count line)))) pos)
+                       (or (< (count pos) 2) (apply < pos))))
+                hits)
+        ;; Scores are non-increasing, and equal scores break ties by recency (smaller rank index first)
+        (every? (fn [[a b]]
+                  (or (> (:score a) (:score b))
+                      (and (= (:score a) (:score b))
+                           (< (rank-of (:line a)) (rank-of (:line b))))))
+                (partition 2 1 hits)))))
+   {:trials 120 :max-size 25 :ns 'skal.fuzzy-test
+    :reach #{:non-empty-hits :no-hits :escaped-space :or-query}}))
+
 ;; ------------------------------------------------------------ against fzf
 
 (def ^:private fzf (some-> (fs/which "fzf") str))
 
-(defn- theirs [q]
-  (let [in (str/join "\u0000" (map :line (f/candidates corpus)))
+(defn- theirs [lines q]
+  (let [in (str/join "\u0000" (map :line (f/candidates lines)))
         {:keys [out exit]} (p/sh [fzf "--filter" q "--scheme=history" "--algo=v1" "--literal" "--read0" "--print0"] {:in in})]
     (when (#{0 1} exit) (vec (remove str/blank? (str/split out #"\u0000"))))))
-
-(def ^:private gen-term
-  "A query word: a run of letters of a corpus line, some dropped, some
-  capitalised, now and then marked ' ^ ! !^ !' or $."
-  (gen/let [line (gen/elements corpus)
-            start (gen/choose 0 (dec (count line)))
-            len (gen/choose 1 6)
-            keep (gen/vector gen/boolean 6)
-            upper? (gen/frequency [[5 (gen/return false)] [1 (gen/return true)]])
-            mark (gen/frequency [[6 (gen/return "")] [1 (gen/return "'")] [1 (gen/return "^")] [1 (gen/return "!")] [1 (gen/return "!^")] [1 (gen/return "!'")]])
-            dollar? (gen/frequency [[6 (gen/return false)] [1 (gen/return true)]])]
-    (let [s (subs line start (min (count line) (+ start len)))
-          s (apply str (keep-indexed (fn [i c] (when (or (zero? i) (nth keep i true)) c)) s))
-          s (str/replace s #"[\s\\]" "")]
-      (str mark (if upper? (str/upper-case s) s) (when dollar? "$")))))
-
-(def ^:private gen-query
-  "Terms apart by spaces, or now and then by | to take either."
-  (gen/let [ts (gen/vector gen-term 1 4)
-            seps (gen/vector (gen/frequency [[4 (gen/return " ")] [1 (gen/return " | ")]]) 3)]
-    (apply str (first ts) (mapcat vector seps (rest ts)))))
 
 (deftest same-as-fzf
   (if-not fzf
     (println "SKIPPED same-as-fzf: no fzf on PATH")
-    (doseq [seed [1 2 3]]
-      (let [r (tc/quick-check 60 (prop/for-all [q gen-query] (= (theirs q) (ours q))) :seed seed)]
-        (is (:pass? r) (pr-str (select-keys r [:seed :shrunk])))))))
+    (pbt/check!
+     (prop/for-all [q (gen-query-from corpus)]
+       (let [mine (ours q)
+             fzf-res (theirs corpus q)]
+         (pbt/reached! (seq mine) :matched)
+         (pbt/reached! (empty? mine) :unmatched)
+         (= fzf-res mine)))
+     {:trials 60 :ns 'skal.fuzzy-test :reach #{:matched :unmatched}})))

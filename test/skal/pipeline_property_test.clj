@@ -8,12 +8,12 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [clojure.string :as str]
-            [clojure.test :refer [deftest is]]
-            [clojure.test.check :as tc]
+            [clojure.test :refer [deftest]]
             [clojure.test.check.properties :as prop]
-            [skal.gens.pipeline :as g]))
+            [skal.gens.pipeline :as g]
+            [skal.pbt :as pbt]))
 
-(def budget {:seeds [1 2 3] :trials 20 :timeout-ms 10000})
+(def budget {:seeds [1 2 3] :trials 24 :timeout-ms 10000})
 
 (defn render [{:keys [producer consumer]} marker]
   (str (case (first producer)
@@ -50,27 +50,36 @@
 (defn leftovers [marker]
   (let [r (p/sh "pgrep" "-f" marker)] (remove str/blank? (str/split-lines (:out r)))))
 
+(defn- parse-output [out]
+  (let [s (str out)]
+    (cond
+      (= "" s) []
+      (= "(empty)" (str/trim s)) []
+      :else (str/split-lines s))))
+
+(def ^:private run-seq (atom 0))
+
 (defn check
   "The line ends in time with exit 0, prints exactly the expected lines and
   leaves no producer behind."
-  [case]
-  (let [marker (str "skalpbt" (rand-int 1000000000))
+  [{:keys [producer consumer tag] :as case}]
+  (let [marker (str "skalpbt" tag "x" (swap! run-seq inc))
         r (run (render case marker))
         want (expected case marker)
-        got (if (= "(empty)" (str/trim (str (:out r)))) [] (str/split-lines (str (:out r))))]
+        got (parse-output (:out r))]
+    (pbt/reached! [(first producer) (first consumer)])
+    (pbt/reached! (zero? (second consumer)) :k-zero)
     (or (and (not (:timeout r))
              (= 0 (:exit r))
-             (= want (vec (remove str/blank? got)))
+             (= want got)
              (empty? (leftovers marker)))
         (do (when (System/getenv "PBT_DEBUG")
-              (binding [*out* *err*] (prn :case case :r r :want want :left (leftovers marker))))
+              (binding [*out* *err*] (prn :case case :r r :want want :got got :left (leftovers marker))))
             false))))
 
-(defn observe [{:keys [producer consumer]}]
-  {:pair [(first producer) (first consumer)]
-   :early (and (#{:yes :range} (first producer)) true)})
-
 (deftest early-end-ends-the-pipeline
-  (doseq [seed (:seeds budget)]
-    (let [r (tc/quick-check (:trials budget) (prop/for-all [c g/gen-case] (check c)) :seed seed :max-size 40)]
-      (is (:pass? r) (pr-str (select-keys r [:seed :shrunk]))))))
+  (pbt/check!
+   (prop/for-all [c g/gen-case] (check c))
+   {:trials (:trials budget) :max-size 40 :seeds (:seeds budget)
+    :ns 'skal.pipeline-property-test
+    :reach #{[:yes :head] [:yes :take] [:seq :head] [:seq :take] [:range :head] [:range-n :head] :k-zero}}))

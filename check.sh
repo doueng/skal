@@ -18,8 +18,14 @@ export XDG_DATA_HOME=$(mktemp -d)
 export XDG_CACHE_HOME=$XDG_DATA_HOME/cache
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 
-# deps/snabb links a snabb checkout, as Tern and segel's do; Zig 0.17.1 from its zig.scm.
-if [ ! -e deps/snabb ] && [ -d ../snabb ]; then mkdir -p deps && ln -sfn "$PWD/../snabb" deps/snabb; fi
+# deps/{snabb,virke} link sibling checkouts (also from .jj-workspaces/*); Zig 0.17.1 from snabb's zig.scm.
+for dep in snabb virke; do
+  if [ ! -e "deps/$dep" ]; then
+    for d in "../$dep" "../../../$dep"; do
+      if [ -d "$d" ]; then mkdir -p deps && ln -sfn "$(cd "$d" && pwd)" "deps/$dep"; break; fi
+    done
+  fi
+done
 zig() { guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig "$@"; }
 
 # The timed gates, run only by ./check.sh --perf.
@@ -52,9 +58,6 @@ echo '== snabb only (snabb-only: no Python, no bb)'
 # snabb-only comes from ~/guix (desktop/bin); elsewhere this step is skipped.
 if command -v snabb-only >/dev/null; then snabb-only; else echo 'SKIPPED: no snabb-only on PATH'; fi
 
-echo '== tests'
-snabb -cp src:test -m skal.test-runner
-
 echo '== native build reaches into no other project (virke-guard)'
 if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
   zig build test
@@ -71,6 +74,9 @@ if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
   # Clojure agree on 5000 random strings.
   zig build check-allocations
 else echo 'SKIPPED: needs guix and deps/snabb'; fi
+
+echo '== tests'
+snabb -cp src:test -m skal.test-runner
 
 echo '== pbcopy and pbpaste in a pty (a headless Wayland compositor, OSC 52)'
 # test/clipboard_session.clj drives skal through snabb.pty; segel --headless
