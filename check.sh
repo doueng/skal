@@ -61,13 +61,6 @@ if command -v snabb-only >/dev/null; then snabb-only; else echo 'SKIPPED: no sna
 echo '== native build reaches into no other project (virke-guard)'
 if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
   zig build test
-  # build/ghostty-probe (test/ghostty/probe.zig): Ghostty's widths and screens
-  # for width_test and width_session, from the newest libghostty-vt in the store
-  # (GHOSTTY_VT_PREFIX names another; guix build libghostty-vt adds one).
-  gvt=${GHOSTTY_VT_PREFIX:-$(ls -td /gnu/store/*-libghostty-vt-*/ 2>/dev/null | head -1)}
-  if [ -n "$gvt" ] && [ -e "$gvt/lib/libghostty-vt.a" ]; then
-    zig build ghostty-probe -p build -Dghostty-vt="$gvt"
-  fi
   echo '== microbenchmarks on snabb (bench/main.zig): no allocation where none is allowed'
   # Counts, not times; the regression gate is ./check.sh --perf's. Before
   # measuring, bench/main.zig checks that native/width.zig and skal.width's

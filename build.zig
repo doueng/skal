@@ -10,24 +10,28 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{ .default_target = .{ .abi = .musl, .cpu_model = .native } });
     const optimize = b.standardOptimizeOption(.{ .preferred_optimize_mode = .safe });
     const home = b.graph.environ_map.get("HOME") orelse "/";
-    const pcre2_dir = b.option([]const u8, "pcre2", "unpacked pcre2 source directory") orelse
-        b.pathJoin(&.{ home, ".cache/snabb/src/pcre2-10.47" });
+    const enable_sqlite = b.option(bool, "sqlite_enabled", "compile SQLite into embedded snabb (default false)") orelse false;
     const sqlite_dir = b.option([]const u8, "sqlite", "unpacked sqlite-autoconf source directory") orelse
         b.pathJoin(&.{ home, ".cache/snabb/src/sqlite-autoconf-3530400" });
-    const zlib_dir = b.option([]const u8, "zlib", "unpacked zlib source directory") orelse
-        b.pathJoin(&.{ home, ".cache/snabb/src/zlib-1.3.1" });
     const strip = b.option(bool, "strip", "strip debug info (default false)");
     // -Dprofile keeps symbols and frame pointers (perf, samply); -Dtracy
     // turns on snabb's Tracy zones (read, macroexpand, compile, GC)
     // through virke's trace module. docs/zig-perf-tooling.html in ~/guix.
     const prof = @import("virke").profileOption(b);
     const tracy = b.option(bool, "tracy", "Tracy zones (virke's trace module)") orelse false;
+    const link_libc = enable_sqlite;
 
     // .tracy too, so snabb's virke is skal's and sys exists once.
-    const snabb = b.dependency("snabb", .{ .target = target, .release = optimize != .debug, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir, .tracy = tracy }).module("snabb");
+    const snabb = b.dependency("snabb", .{
+        .target = target,
+        .release = optimize != .debug,
+        .sqlite_enabled = enable_sqlite,
+        .sqlite = sqlite_dir,
+        .tracy = tracy,
+    }).module("snabb");
     const virke = b.dependency("virke", .{ .target = target, .optimize = optimize, .tracy = tracy });
     const virke_sgtg2 = b.dependency("virke_sgtg2", .{ .target = target, .optimize = optimize });
-    const sys = virke.module("sys");
+    const sys = snabb.import_table.get("sys").?;
     const sgtg2 = virke_sgtg2.module("sgtg2");
 
     // Expose src/skal as an import root for @embedFile in native/main.zig.
@@ -41,7 +45,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("native/main.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
+        .link_libc = link_libc,
         .stack_protector = false,
         .strip = if (prof) |p| p.strip else strip,
         .omit_frame_pointer = if (prof) |p| p.omit_frame_pointer else null,
@@ -63,13 +67,19 @@ pub fn build(b: *std.Build) void {
     // /proc natives on snabb's release runtime: zig build bench, perf,
     // check-allocations and profile (virke's benchSteps); bench/baseline.json
     // is the gate's baseline. bench/bench.clj stays the whole-shell one.
-    const snabb_rel = b.dependency("snabb", .{ .target = target, .release = true, .pcre2 = pcre2_dir, .sqlite = sqlite_dir, .zlib = zlib_dir, .tracy = tracy }).module("snabb");
+    const snabb_rel = b.dependency("snabb", .{
+        .target = target,
+        .release = true,
+        .sqlite_enabled = enable_sqlite,
+        .sqlite = sqlite_dir,
+        .tracy = tracy,
+    }).module("snabb");
     const bench_skal_src = b.createModule(.{ .root_source_file = b.path("src/embedded.zig"), .target = target, .optimize = .ReleaseSafe });
     const natives = b.createModule(.{
         .root_source_file = b.path("native/natives.zig"),
         .target = target,
         .optimize = .ReleaseSafe,
-        .link_libc = true,
+        .link_libc = link_libc,
         .strip = false,
         .omit_frame_pointer = false,
         .imports = &.{
@@ -85,7 +95,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("bench/main.zig"),
         .target = target,
         .optimize = .ReleaseSafe,
-        .link_libc = true,
+        .link_libc = link_libc,
         .imports = &.{ .{ .name = "snabb", .module = snabb_rel }, .{ .name = "natives", .module = natives } },
     });
 
@@ -97,7 +107,7 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("native/sgtg2.zig"),
         .target = target,
         .optimize = optimize,
-        .link_libc = true,
+        .link_libc = false,
         .imports = &.{
             .{ .name = "sys", .module = sys },
             .{ .name = "sgtg2", .module = sgtg2 },
@@ -113,22 +123,6 @@ pub fn build(b: *std.Build) void {
         .imports = &.{.{ .name = "embedded", .module = skal_src_mod }},
     }) });
     test_step.dependOn(&b.addRunArtifact(width_tests).step);
-
-    // build/ghostty-probe (test/ghostty/probe.zig): Ghostty's widths and
-    // screens through libghostty-vt, for the width table and tests. Needs
-    // -Dghostty-vt=PREFIX, a libghostty-vt (guix build libghostty-vt).
-    const probe_step = b.step("ghostty-probe", "build/ghostty-probe over libghostty-vt (-Dghostty-vt=PREFIX)");
-    if (b.option([]const u8, "ghostty-vt", "libghostty-vt's prefix, for zig build ghostty-probe")) |gvt| {
-        const probe_mod = b.createModule(.{
-            .root_source_file = b.path("test/ghostty/probe.zig"),
-            .target = target,
-            .optimize = .ReleaseSafe,
-            .link_libc = true,
-        });
-        probe_mod.addObjectFile(.{ .cwd_relative = b.pathJoin(&.{ gvt, "lib/libghostty-vt.a" }) });
-        const probe = b.addExecutable(.{ .name = "ghostty-probe", .root_module = probe_mod, .linkage = .static });
-        probe_step.dependOn(&b.addInstallArtifact(probe, .{ .dest_dir = .{ .override = .prefix } }).step);
-    } else probe_step.dependOn(&b.addFail("zig build ghostty-probe needs -Dghostty-vt=PREFIX (guix build libghostty-vt)").step);
 
     if (b.option(bool, "image", "append pre-booted skal core image (default true)") orelse true) {
         const dump = b.addRunArtifact(exe);
