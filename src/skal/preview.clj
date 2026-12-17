@@ -44,7 +44,7 @@
 (def ^:private safe-where-ops
   "Built-in comparison operators accepted by `where` without invoking user functions."
   #{"=" "!=" ">" ">=" "<" "<=" "eq" "ne" "gt" "ge" "lt" "le"
-    "like" "not-like" "~" "!~" "in" "starts-with" "ends-with"})
+    "like" "not-like" "=~" "!~" "in" "starts-with" "ends-with"})
 
 (defn- safe-where-args? [args]
   ;; Only allow `:key` (1 arg) or `:key <known-op> <val>` (3 args), never arbitrary fns.

@@ -29,7 +29,7 @@
           (let [e (when (or (#{\( \[ \{} (first t)) (and (= \# (first t)) (#{\( \{} (second t))))
                     (scan-form t 0))
                 rest (when e (clojure.string/triml (subs t e)))]
-            (if (and rest (re-find #"^(\||>|&&|<|&\s*$)" rest)) :shell :clj))
+            (if (and rest (re-find #"^(\||&>|&&|[0-2]?>|<|&\s*$)" rest)) :shell :clj))
           ;; *1..*10 and *e alone: the REPL's output ring buffer and last error.
           (re-matches #"\*(?:10|[1-9]|e)" t) :clj
           :else :shell)))
@@ -59,26 +59,38 @@
             \; (let [e (clojure.string/index-of s "\n" j)] (if e (recur e depth) nil))
             (recur (inc j) depth)))))))
 
-(defn clj-balanced?
-  "True when every delimiter and string in Clojure source s is closed."
+(def ^:private closer-of {\( \) \[ \] \{ \}})
+
+(defn- clj-balance-state
+  "Returns :balanced when every delimiter and string in Clojure source s is
+  closed and matched, :open when an opener or string is still open, or :broken
+  when a stray or mismatched closer appears."
   [^String s]
   (let [n (count s)]
     (loop [j 0 stack ()]
       (if (>= j n)
-        (empty? stack)
+        (if (empty? stack) :balanced :open)
         (let [c (.charAt s j)]
           (case c
             (\( \[ \{) (recur (inc j) (conj stack c))
-            (\) \] \}) (if (empty? stack) true (recur (inc j) (pop stack)))
+            (\) \] \}) (if (and (seq stack) (= c (closer-of (first stack))))
+                         (recur (inc j) (pop stack))
+                         :broken)
             \" (let [e (loop [k (inc j)]
                           (cond (>= k n) nil
                                 (= \\ (.charAt s k)) (recur (+ k 2))
                                 (= \" (.charAt s k)) (inc k)
                                 :else (recur (inc k))))]
-                  (if e (recur e stack) false))
+                  (if e (recur e stack) :open))
             \\ (recur (+ j 2) stack)
-            \; (let [e (clojure.string/index-of s "\n" j)] (if e (recur e stack) (empty? stack)))
+            \; (let [e (clojure.string/index-of s "\n" j)]
+                 (if e (recur e stack) (if (empty? stack) :balanced :open)))
             (recur (inc j) stack)))))))
+
+(defn clj-balanced?
+  "True when every delimiter and string in Clojure source s is closed and matched."
+  [^String s]
+  (= :balanced (clj-balance-state s)))
 
 (defn- var-char? [c] (or (Character/isLetterOrDigit (char c)) (= c \_)))
 
@@ -98,6 +110,8 @@
                   (if (and (= c \\) (< (inc i) n))
                     (do (.append sb (.charAt src (inc i))) (recur (+ i 2) true))
                     (recur (inc i) (not= c \"))))
+            (and (= c \\) (< (inc i) n))
+            (do (.append sb c) (.append sb (.charAt src (inc i))) (recur (+ i 2) false))
             (= c \") (do (.append sb c) (recur (inc i) true))
             (= c \;) (let [e (or (clojure.string/index-of src "\n" i) n)]
                        (.append sb (subs src i e))
@@ -144,14 +158,16 @@
               (Character/isWhitespace c) (recur (inc i) (flush toks) nil nil)
 
               (and (= c \#) (nil? word) (not (#{\( \{} nxt)))
-              (flush toks)
+              (let [e (clojure.string/index-of s "\n" i)]
+                (if e (recur (inc e) (flush toks) nil nil) (flush toks)))
 
               (and (= c \|) (= nxt \|)) (recur (+ i 2) (conj (flush toks) {:op :or :start i :end (+ i 2)}) nil nil)
               (= c \|) (recur (inc i) (conj (flush toks) {:op :pipe :start i :end (inc i)}) nil nil)
               (and (= c \&) (= nxt \&)) (recur (+ i 2) (conj (flush toks) {:op :and :start i :end (+ i 2)}) nil nil)
               (and (= c \&) (= nxt \>))
-              (let [app (and (< (+ i 2) n) (= \> (.charAt s (+ i 2))))]
-                (recur (if app (+ i 3) (+ i 2)) (conj (flush toks) {:op (if app :&>> :&>) :start i :end (+ i 2)}) nil nil))
+              (let [app (and (< (+ i 2) n) (= \> (.charAt s (+ i 2))))
+                    end (if app (+ i 3) (+ i 2))]
+                (recur end (conj (flush toks) {:op (if app :&>> :&>) :start i :end end}) nil nil))
               (= c \&) (recur (inc i) (conj (flush toks) {:op :bg :start i :end (inc i)}) nil nil)
               (= c \;) (recur (inc i) (conj (flush toks) {:op :seq :start i :end (inc i)}) nil nil)
 
@@ -311,7 +327,7 @@
   [line]
   (case (classify line)
     :blank false
-    :clj (not (clj-balanced? line))
+    :clj (= :open (clj-balance-state line))
     :shell (try (parse line) false
                 (catch clojure.lang.ExceptionInfo e (boolean (:incomplete (ex-data e))))
                 (catch Exception _ false))))

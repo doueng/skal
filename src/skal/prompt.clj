@@ -18,7 +18,11 @@
   (let [cwd @st/cwd]
     (if-let [root (git-root cwd)]
       (str/lower-case (str (.getName (java.io.File. ^String root)) (subs cwd (count root))))
-      (let [h (st/home)] (if (str/starts-with? cwd h) (str "~" (subs cwd (count h))) cwd)))))
+      (let [h (str/replace (or (st/home) "") #"/+$" "")]
+        (cond (empty? h) cwd
+              (= cwd h) "~"
+              (str/starts-with? cwd (str h "/")) (str "~" (subs cwd (count h)))
+              :else cwd)))))
 
 (defn default-prompt
   "Your fish-style prompt: the prompt symbol (λ by default;

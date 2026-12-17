@@ -251,11 +251,22 @@
       :delete-or-exit (if (zero? n) (assoc st :signal :eof) (step* st :delete-char {}))
       :cancel (assoc st :buf "" :cur 0 :signal :cancel)
       :insert-newline (assoc st :buf (str (subs buf 0 cur) "\n" (subs buf cur)) :cur (inc cur))
-      :transpose-chars (cond (< n 2) st
-                             (zero? cur) st
-                             :else (let [c (if (= cur n) (dec cur) cur)]
-                                     (assoc st :buf (str (subs buf 0 (dec c)) (subs buf c (inc c)) (subs buf (dec c) c) (subs buf (inc c)))
-                                            :cur (inc c))))
+      :transpose-chars (if (or (zero? n) (zero? cur))
+                         st
+                         (let [b1 (width/prev-boundary buf cur)
+                               mid (if (< b1 cur) (width/next-boundary buf b1) cur)]
+                           (if (>= mid n)
+                             (let [c2 (width/prev-boundary buf n)]
+                               (if (zero? c2)
+                                 st
+                                 (let [c1 (width/prev-boundary buf c2)]
+                                   (assoc st :buf (str (subs buf 0 c1) (subs buf c2 n) (subs buf c1 c2))
+                                          :cur n))))
+                             (let [e2 (width/next-boundary buf mid)]
+                               (if (or (= b1 mid) (= mid e2))
+                                 st
+                                 (assoc st :buf (str (subs buf 0 b1) (subs buf mid e2) (subs buf b1 mid) (subs buf e2))
+                                        :cur e2))))))
       :upcase-word (case-word st str/upper-case)
       :capitalize-word (case-word st str/capitalize)
       (:up :down) (let [dir action]

@@ -9,20 +9,54 @@
   "Edit distance between a and b (insertions, deletions, substitutions,
   and swapping two neighbours), up to limit; limit+1 when more."
   [^String a ^String b limit]
-  (let [n (count a) m (count b)]
-    (if (> (Math/abs (- n m)) limit)
-      (inc limit)
-      (let [d (make-array Long/TYPE (inc n) (inc m))]
-        (doseq [i (range (inc n))] (aset d i 0 (long i)))
-        (doseq [j (range (inc m))] (aset d 0 j (long j)))
-        (doseq [i (range 1 (inc n)) j (range 1 (inc m))]
-          (let [cost (if (= (.charAt a (dec i)) (.charAt b (dec j))) 0 1)
-                v (min (inc (aget d (dec i) j)) (inc (aget d i (dec j))) (+ cost (aget d (dec i) (dec j))))
-                v (if (and (> i 1) (> j 1) (= (.charAt a (dec i)) (.charAt b (- j 2))) (= (.charAt a (- i 2)) (.charAt b (dec j))))
-                    (min v (inc (aget d (- i 2) (- j 2))))
-                    v)]
-            (aset d i j (long v))))
-        (min (aget d n m) (inc limit))))))
+  (let [limit (long limit)
+        n (count a) m (count b)
+        inf (inc limit)]
+    (cond
+      (neg? limit) 0
+      (> (Math/abs (- n m)) limit) inf
+      (zero? n) (min m inf)
+      (zero? m) (min n inf)
+      :else
+      (let [w (+ (* 2 limit) 1)
+            prev2 (long-array w)
+            prev1 (long-array w)
+            curr (long-array w)]
+        (java.util.Arrays/fill prev2 inf)
+        (java.util.Arrays/fill prev1 inf)
+        (dotimes [j (inc (min m limit))] (aset prev1 (+ j limit) (long j)))
+        (loop [i 1 ^longs p2 prev2 ^longs p1 prev1 ^longs c curr prev-min 0]
+          (if (> i n)
+            (let [slot (+ (- m n) limit)]
+              (if (and (>= slot 0) (< slot w)) (min (aget p1 slot) inf) inf))
+            (do
+              (java.util.Arrays/fill c inf)
+              (when (<= i limit) (aset c (- limit i) (long i)))
+              (let [j-lo (max 1 (- i limit))
+                    j-hi (min m (+ i limit))
+                    ci (.charAt a (dec i))
+                    row-min (loop [j j-lo rmin (if (<= i limit) (long i) inf)]
+                              (if (> j j-hi)
+                                rmin
+                                (let [cj (.charAt b (dec j))
+                                      cost (if (= ci cj) 0 1)
+                                      s-diag (+ (- j i) limit)
+                                      s-up (inc s-diag)
+                                      s-left (dec s-diag)
+                                      del (if (< s-up w) (inc (aget p1 s-up)) inf)
+                                      ins (if (>= s-left 0) (inc (aget c s-left)) inf)
+                                      sub (+ cost (aget p1 s-diag))
+                                      v (min del ins sub)
+                                      v (if (and (> i 1) (> j 1)
+                                                 (= ci (.charAt b (- j 2)))
+                                                 (= (.charAt a (- i 2)) cj))
+                                          (min v (inc (aget p2 s-diag)))
+                                          v)]
+                                  (aset c s-diag (long v))
+                                  (recur (inc j) (min rmin v)))))]
+                (if (and (> row-min limit) (> prev-min limit))
+                  inf
+                  (recur (inc i) p1 c p2 row-min))))))))))
 
 (defn suggest
   "The closest names to word, at most 3: within 1 edit for short words, 2

@@ -7,7 +7,7 @@
 (defn- lines-of [in] (if (string? in) (str/split-lines in) (vec in)))
 
 (defn- num-or-str [s]
-  (cond (re-matches #"-?\d+" s) (parse-long s)
+  (cond (re-matches #"-?\d+" s) (or (parse-long s) s)
         (re-matches #"-?\d+\.\d+" s) (parse-double s)
         :else s))
 
@@ -18,18 +18,20 @@
   The last column takes the rest of each line, so commands keep their spaces."
   ([in] (columns in {}))
   ([in {:keys [rename]}]
-   (let [[hdr & rows] (remove str/blank? (lines-of in))
-         hdr (reduce (fn [h [from to]] (str/replace h from to)) hdr rename)
-         ks (mapv key-of (str/split (str/trim hdr) #"\s+"))
-         n (count ks)]
-     (for [r rows]
-       (zipmap ks (map num-or-str (str/split (str/trim r) #"\s+" n)))))))
+   (let [[hdr & rows] (remove str/blank? (lines-of in))]
+     (if-not hdr
+       ()
+       (let [hdr (reduce (fn [h [from to]] (str/replace h from to)) hdr rename)
+             ks (mapv key-of (str/split (str/trim hdr) #"\s+"))
+             n (count ks)]
+         (for [r rows]
+           (zipmap ks (map num-or-str (str/split (str/trim r) #"\s+" n)))))))))
 
 (defn df
   "Output of df or df -k: the same keys as the df built-in, sizes in bytes."
   [in]
   (let [[hdr :as ls] (remove str/blank? (lines-of in))
-        unit (if-let [[_ n] (re-find #"(?i)(\d+)K-blocks" (str hdr))] (* 1024 (parse-long n)) 1)
+        unit (if-let [k (some-> (re-find #"(?i)(\d+)K-blocks" (str hdr)) second parse-long)] (* 1024 k) 1)
         rows (columns ls {:rename {"Mounted on" "Mounted-on"}})
         size-key (first (filter #(re-find #"blocks|size" (name %)) (keys (first rows))))]
     (for [r rows]
@@ -73,7 +75,7 @@
   [in]
   (for [l (lines-of in) :when (not (str/blank? l))
         :let [[user _ uid gid gecos home shell] (str/split l #":" -1)]]
-    {:user user :uid (parse-long uid) :gid (parse-long gid) :gecos gecos :home home :shell shell}))
+    {:user user :uid (some-> uid parse-long) :gid (some-> gid parse-long) :gecos gecos :home home :shell shell}))
 
 (defn mount
   "Output of mount."
@@ -126,7 +128,7 @@
   (let [rows (for [l (lines-of in) :when (not (str/blank? l)) :when (not (str/starts-with? (str/trim l) "#"))]
                (into {} (for [[_ k q v] (re-seq #"([A-Za-z_][\w.:-]*)=(?:\"((?:[^\"\\\\]|\\\\.)*)\"|(\S*))" l)]
                           [(key-of k) (num-or-str (or q v ""))])))]
-    (if (every? #(= 1 (count %)) rows) (apply merge rows) rows)))
+    (if (and (seq rows) (every? #(= 1 (count %)) rows)) (apply merge rows) rows)))
 
 (def parsers
   {:columns columns

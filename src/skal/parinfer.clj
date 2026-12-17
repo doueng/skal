@@ -58,7 +58,12 @@
 
 (defn- col [s i] (- i (line-start-of s i)))
 
-(defn- indent-of [^String line] (count (take-while #(= \space %) line)))
+(defn- indent-of [^String line] (count (take-while #(or (= \space %) (= \tab %)) line)))
+
+(defn- leading-closers
+  "Leading closing delimiters on line (after indentation), as a vector of chars."
+  [^String line]
+  (vec (take-while #(#{\) \] \}} %) (drop-while #(or (= \space %) (= \tab %)) line))))
 
 (defn- append-closers
   "Line with closers added at the end of its code, before a comment."
@@ -99,11 +104,28 @@
             (let [closers (map (comp closer :ch) (rseq (:stack st)))]
               (str/join "\n" (cond-> lines last-code (update (:i last-code) append-closers (:comment last-code) closers))))))
         (let [{:keys [start comment closes? code?]} (line-info text lines offs i)
-              ;; The forms opened at or right of this line's indentation end above it.
+              line (nth lines i)
+              ;; The forms opened at or right of this line's indentation end above it,
+              ;; except any forms that leading closers on this line close themselves.
               shut (when (and closes? last-code)
-                     (let [k (indent-of (nth lines i))]
-                       (drop-while #(< (col text (:open %)) k) (:stack start))))]
-          (recur (cond-> lines (seq shut) (update (:i last-code) append-closers (:comment last-code) (map (comp closer :ch) (reverse shut))))
+                     (let [k (indent-of line)
+                           raw-shut (vec (drop-while #(< (col text (:open %)) k) (:stack start)))
+                           lead (leading-closers line)]
+                       (if (empty? lead)
+                         (rseq raw-shut)
+                         (let [rstack (vec (rseq (:stack start)))
+                               s (count raw-shut)
+                               l (count lead)
+                               matches? (fn [m]
+                                          (and (<= (+ m l) (count rstack))
+                                               (every? (fn [idx]
+                                                         (= (nth lead idx) (closer (:ch (nth rstack (+ m idx))))))
+                                                       (range l))))
+                               base (max 0 (- s l))
+                               m (or (first (filter matches? (range base -1 -1)))
+                                     (first (filter matches? (range (inc base) (inc s)))))]
+                           (if m (take m (rseq raw-shut)) ())))))]
+          (recur (cond-> lines (seq shut) (update (:i last-code) append-closers (:comment last-code) (map (comp closer :ch) shut)))
                  (inc i)
                  (if code? {:i i :comment comment} last-code)))))))
 

@@ -161,14 +161,14 @@ fn cutF(args: []Value) E!Value {
 /// (skal.native/sgtg2-active?): true when publishing natively over SGTG v2 SHM.
 fn sgtg2ActiveF(args: []Value) E!Value {
     if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-active?", .{args.len});
-    return if (sgtg2.global.isActive()) .true_ else .false_;
+    return if (sgtg2.global.isActive()) .true else .false;
 }
 
 /// (skal.native/sgtg2-put-value! edn-str): publish bounded *1..*3 EDN snapshot to kaj.
 fn sgtg2PutValueF(args: []Value) E!Value {
     if (args.len != 1) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-put-value!", .{args.len});
     if (!args[0].is(.string)) return api.err.throwf(.IllegalArgumentException, "sgtg2-put-value! takes an EDN string", .{});
-    return if (sgtg2.global.putValueSnapshot(api.str.bytesOf(args[0]))) .true_ else .false_;
+    return if (sgtg2.global.putValueSnapshot(api.str.bytesOf(args[0]))) .true else .false;
 }
 
 /// Defines the natives in the skal.native namespace.

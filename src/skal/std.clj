@@ -60,14 +60,20 @@
     (fn? k) k
     :else (fn [r] (get r k))))
 
-(defn get-path
-  "Reads key k from map r, traversing dotted keyword paths like :a.b."
-  [r k]
+(defn- get-path-or
+  "Reads key k from map r, traversing dotted keyword paths like :a.b;
+  returns not-found when the key/path is absent."
+  [r k not-found]
   (if (and (keyword? k) (str/includes? (name k) "."))
     (if (and (map? r) (contains? r k))
       (get r k)
-      (get-in r (mapv keyword (str/split (name k) #"\."))))
-    (get r k)))
+      (get-in r (mapv keyword (str/split (name k) #"\.")) not-found))
+    (get r k not-found)))
+
+(defn get-path
+  "Reads key k from map r, traversing dotted keyword paths like :a.b."
+  [r k]
+  (get-path-or r k nil))
 
 (defn- cmp-value
   "v made comparable with what is in the rows: a keyword for a keyword
@@ -77,6 +83,10 @@
         (and (instance? Instant sample) (string? v))
         (if-let [ms (parse-duration-ms v)] (.minusMillis (Instant/now) ms) v)
         :else v))
+
+(defn- safe-compare [x rhs]
+  (try (compare x rhs)
+       (catch ClassCastException _ nil)))
 
 (defn- compile-op
   "Compiles (op, raw-val) once per stage so regexes, sets and duration
@@ -91,30 +101,34 @@
         (let [dur-ms (parse-duration-ms v)
               dur-inst (when dur-ms (.minusMillis (Instant/now) dur-ms))]
           (fn [x]
-            (and (some? x)
-                 (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
-                   (pos? (compare x rhs))))))
+            (boolean
+             (when (some? x)
+               (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
+                 (when-let [c (safe-compare x rhs)] (pos? c)))))))
         (">=" "ge")
         (let [dur-ms (parse-duration-ms v)
               dur-inst (when dur-ms (.minusMillis (Instant/now) dur-ms))]
           (fn [x]
-            (and (some? x)
-                 (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
-                   (not (neg? (compare x rhs)))))))
+            (boolean
+             (when (some? x)
+               (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
+                 (when-let [c (safe-compare x rhs)] (not (neg? c))))))))
         ("<" "lt")
         (let [dur-ms (parse-duration-ms v)
               dur-inst (when dur-ms (.minusMillis (Instant/now) dur-ms))]
           (fn [x]
-            (and (some? x)
-                 (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
-                   (neg? (compare x rhs))))))
+            (boolean
+             (when (some? x)
+               (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
+                 (when-let [c (safe-compare x rhs)] (neg? c)))))))
         ("<=" "le")
         (let [dur-ms (parse-duration-ms v)
               dur-inst (when dur-ms (.minusMillis (Instant/now) dur-ms))]
           (fn [x]
-            (and (some? x)
-                 (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
-                   (not (pos? (compare x rhs)))))))
+            (boolean
+             (when (some? x)
+               (let [rhs (if (and dur-inst (instance? Instant x)) dur-inst (cmp-value v x))]
+                 (when-let [c (safe-compare x rhs)] (not (pos? c))))))))
         ("=" "==" "eq")
         (let [kw-v (when (string? v) (keyword (str/replace v #"^:" "")))]
           (fn [x] (= x (if (and kw-v (keyword? x)) kw-v v))))
@@ -128,7 +142,9 @@
         (let [re (re-pattern (str v))]
           (fn [x] (not (and x (re-find re (str x))))))
         ("in")
-        (let [s (set v)]
+        (let [s (cond (nil? v) #{}
+                      (coll? v) (set v)
+                      :else #{v})]
           (fn [x] (contains? s x)))
         ("starts-with")
         (let [p (str v)]
@@ -164,8 +180,8 @@
 (defn- select-row [ks r]
   (if (some #(and (keyword? %) (str/includes? (name %) ".")) ks)
     (reduce (fn [m k]
-              (let [v (get-path r k)]
-                (if (some? v) (assoc m k v) m)))
+              (let [v (get-path-or r k ::not-found)]
+                (if (identical? v ::not-found) m (assoc m k v))))
             {} ks)
     (select-keys r ks)))
 
@@ -327,8 +343,14 @@
 
 (defn rename
   "Each row with key from renamed to to: ls | rename :name :file."
-  ([from to] (map #(if (contains? % from) (-> % (assoc to (get % from)) (dissoc from)) %)))
-  ([from to rows] (map #(if (contains? % from) (-> % (assoc to (get % from)) (dissoc from)) %) rows)))
+  ([from to]
+   (if (= from to)
+     (map identity)
+     (map #(if (contains? % from) (-> % (assoc to (get % from)) (dissoc from)) %))))
+  ([from to rows]
+   (if (= from to)
+     (seq rows)
+     (map #(if (contains? % from) (-> % (assoc to (get % from)) (dissoc from)) %) rows))))
 
 (defn insert
   "Each row with key k set to (f row): ls | (insert :kb #(quot (:size %) 1024))."
@@ -392,7 +414,10 @@
 (defn window
   "Rows in groups of n, as nushell's chunks: (window 3 (range 10))."
   [n rows]
-  (partition-all (arg n) rows))
+  (let [n (arg n)]
+    (when-not (and (integer? n) (pos? n))
+      (throw (ex-info (str "window: size must be a positive integer, got " n) {:n n})))
+    (partition-all n rows)))
 
 ;; ------------------------------------------------------------ pipeline fusion helpers
 

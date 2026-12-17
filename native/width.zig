@@ -168,9 +168,19 @@ const Walker = struct {
             var cp: u32 = c0;
             var n: usize = 1;
             if (c0 >= 0x80) {
-                n = std.unicode.utf8ByteSequenceLength(c0) catch 1;
-                cp = if (at + n <= b.len) (std.unicode.utf8Decode(b[at .. at + n]) catch c0) else c0;
-                if (at + n > b.len) n = 1;
+                const seq_len = std.unicode.utf8ByteSequenceLength(c0) catch 1;
+                if (at + seq_len <= b.len) {
+                    if (std.unicode.utf8Decode(b[at .. at + seq_len])) |decoded| {
+                        cp = decoded;
+                        n = seq_len;
+                    } else |_| {
+                        cp = c0;
+                        n = 1;
+                    }
+                } else {
+                    cp = c0;
+                    n = 1;
+                }
             }
             w.i = at + n;
             const v = if (cp < 0x80) ascii_props[cp] else props(cp);
@@ -299,4 +309,6 @@ test "widths" {
     inline for (cases) |c| try std.testing.expectEqual(@as(usize, c[1]), displayWidth(c[0]));
     try std.testing.expectEqual(@as(usize, 3), cutBytes("日本語", 3));
     try std.testing.expectEqual(@as(usize, 1), cutBytes("a👨‍👩‍👧b", 2));
+    // Invalid UTF-8 lead byte followed by ASCII must advance by 1 byte, not swallow 'a'.
+    try std.testing.expectEqual(@as(usize, 3), displayWidth("\xC3ab"));
 }

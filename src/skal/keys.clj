@@ -29,13 +29,28 @@
   "{:key :ctrl :alt :shift} of a chord such as ctrl+a, alt+. or shift+enter.
   A key is a named key or one character; a shifted letter is its capital."
   [chord]
-  (let [chord (str/lower-case chord)
-        [mods key] (if (str/ends-with? chord "++")
-                     [(str/split (subs chord 0 (- (count chord) 2)) #"\+") "+"]
-                     (let [ps (str/split chord #"\+")] [(butlast ps) (last ps)]))
-        k (reduce (fn [k m] (case m "ctrl" (assoc k :ctrl true) ("alt" "meta" "m") (assoc k :alt true)
-                                  "shift" (assoc k :shift true)                                   (throw (ex-info (str "unknown modifier " m " in " chord) {:chord chord}))))
-                  {:key key} (remove empty? mods))]
+  (when-not (and (string? chord) (pos? (count chord)))
+    (throw (ex-info (str "empty chord " (pr-str chord)) {:chord chord})))
+  (let [[raw-mods raw-key]
+        (cond
+          (= chord "+") [[] "+"]
+          (and (> (count chord) 2) (str/ends-with? chord "++"))
+          [(str/split (subs chord 0 (- (count chord) 2)) #"\+" -1) "+"]
+          :else
+          (let [ps (str/split chord #"\+" -1)]
+            [(butlast ps) (last ps)]))
+        _ (when (some empty? raw-mods)
+            (throw (ex-info (str "empty modifier in " chord) {:chord chord})))
+        bare-upper? (and (empty? raw-mods) (= 1 (count raw-key)) (Character/isUpperCase (.charAt ^String raw-key 0)))
+        key (str/lower-case (or raw-key ""))
+        k (reduce (fn [k m]
+                    (case (str/lower-case m)
+                      "ctrl" (assoc k :ctrl true)
+                      ("alt" "meta" "m") (assoc k :alt true)
+                      "shift" (assoc k :shift true)
+                      (throw (ex-info (str "unknown modifier " m " in " chord) {:chord chord}))))
+                  (cond-> {:key key} bare-upper? (assoc :shift true))
+                  raw-mods)]
     (when-not (or (named (:key k)) (= 1 (count (:key k))))
       (throw (ex-info (str "unknown key " (:key k) " in " chord) {:chord chord})))
     k))
@@ -113,41 +128,59 @@
 (def ^:private codes (into {} (for [[k {:keys [code]}] named :when code] [code k])))
 
 (defn- mods-of [m]
-  (let [b (dec m)]
-    (cond-> {} (bit-test b 0) (assoc :shift true) (bit-test b 1) (assoc :alt true) (bit-test b 2) (assoc :ctrl true))))
+  (when (and (some? m) (<= 1 m 8))
+    (let [b (dec m)]
+      (cond-> {} (bit-test b 0) (assoc :shift true) (bit-test b 1) (assoc :alt true) (bit-test b 2) (assoc :ctrl true)))))
 
-(defn- code-key [code]
-  (or (codes code) (str (char code))))
+(defn- code-chord [code]
+  (when (and (some? code) (<= 0 code 0x10FFFF) (not (<= 0xD800 code 0xDFFF)))
+    (if-let [nm (codes code)]
+      {:key nm}
+      (let [s (String. (Character/toChars (int code)))]
+        (if (and (= 1 (count s)) (Character/isUpperCase (.charAt s 0)))
+          {:key (str/lower-case s) :shift true}
+          {:key s})))))
 
 (defn decode
   "The canonical chord name of one terminal sequence, or nil. Legacy bytes that
   two keys share decode to the plainer one: \\t is tab, not ctrl+i."
   [^String s]
-  (let [one (fn [s]
-              (or
-               (when-let [[_ m f] (re-matches #"\u001b\[(?:1;(\d+))?([ABCDHF])" s)]
-                 (merge {:key (finals f)} (when m (mods-of (parse-long m)))))
-               (when-let [[_ f] (re-matches #"\u001bO([ABCDHF])" s)] {:key (finals f)})
-               (when-let [[_ n m] (re-matches #"\u001b\[(\d+)(?:;(\d+))?~" s)]
-                 (when-let [k (tildes (parse-long n))] (merge {:key k} (when m (mods-of (parse-long m))))))
-               (when-let [[_ c m] (re-matches #"\u001b\[(\d+)(?:;(\d+))?u" s)]
-                 (merge {:key (code-key (parse-long c))} (when m (mods-of (parse-long m)))))
-               (when-let [[_ m c] (re-matches #"\u001b\[27;(\d+);(\d+)~" s)]
-                 (merge {:key (code-key (parse-long c))} (mods-of (parse-long m))))
-               (when (= s (str csi "Z")) {:key "tab" :shift true})
-               (when (= 1 (count s))
-                 (let [c (.charAt s 0)]
-                   (cond (codes (int c)) {:key (codes (int c))}
-                         (= c \backspace) {:key "backspace" :ctrl true}
-                         (= (int c) 0) {:key "space" :ctrl true}
-                         (< (int c) 27) {:key (str (char (+ 96 (int c)))) :ctrl true}
-                         (< (int c) 32) {:key (str ({28 \\ 29 \] 30 \^ 31 \_} (int c))) :ctrl true}
-                         (Character/isUpperCase c) {:key (str (Character/toLowerCase c)) :shift true}
-                         :else {:key (str c)})))))]
-    (some-> (or (one s)
-                (when (and (> (count s) 1) (= (subs s 0 1) esc))
-                  (some-> (one (subs s 1)) (assoc :alt true))))
-            chord-name)))
+  (when (and (string? s) (pos? (count s)))
+    (let [one (fn [^String s]
+                (or
+                 (when-let [[_ m f] (re-matches #"\u001b\[(?:1;(\d+))?([ABCDHF])" s)]
+                   (if m
+                     (when-let [ms (mods-of (parse-long m))] (merge {:key (finals f)} ms))
+                     {:key (finals f)}))
+                 (when-let [[_ f] (re-matches #"\u001bO([ABCDHF])" s)] {:key (finals f)})
+                 (when-let [[_ n m] (re-matches #"\u001b\[(\d+)(?:;(\d+))?~" s)]
+                   (when-let [k (some-> n parse-long tildes)]
+                     (if m
+                       (when-let [ms (mods-of (parse-long m))] (merge {:key k} ms))
+                       {:key k})))
+                 (when-let [[_ c m] (re-matches #"\u001b\[(\d+)(?:;(\d+))?u" s)]
+                   (when-let [base (code-chord (parse-long c))]
+                     (if m
+                       (when-let [ms (mods-of (parse-long m))] (merge base ms))
+                       base)))
+                 (when-let [[_ m c] (re-matches #"\u001b\[27;(\d+);(\d+)~" s)]
+                   (when-let [ms (mods-of (parse-long m))]
+                     (when-let [base (code-chord (parse-long c))]
+                       (merge base ms))))
+                 (when (= s (str csi "Z")) {:key "tab" :shift true})
+                 (when (= 1 (count s))
+                   (let [c (.charAt s 0)]
+                     (cond (codes (int c)) {:key (codes (int c))}
+                           (= c \backspace) {:key "backspace" :ctrl true}
+                           (= (int c) 0) {:key "space" :ctrl true}
+                           (< (int c) 27) {:key (str (char (+ 96 (int c)))) :ctrl true}
+                           (< (int c) 32) {:key (str ({28 \\ 29 \] 30 \^ 31 \_} (int c))) :ctrl true}
+                           (Character/isUpperCase c) {:key (str (Character/toLowerCase c)) :shift true}
+                           :else {:key (str c)})))))]
+      (some-> (or (one s)
+                  (when (and (> (count s) 1) (= (subs s 0 1) esc))
+                    (some-> (one (subs s 1)) (assoc :alt true))))
+              chord-name))))
 
 (defn canonical
   "The canonical name of a key sequence written any way: Alt+Ctrl+X is ctrl+alt+x."

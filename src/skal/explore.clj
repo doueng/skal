@@ -28,15 +28,54 @@
       {:kind :map :rows rows :cols [:key :value] :raw v})
 
     (or (sequential? v) (seq? v) (set? v))
-    (let [xs (vec (take 10000 v))]
+    (let [xs (vec (take 10000 v))
+          set? (set? v)
+          raw (if set? v xs)]
       (if (and (seq xs) (every? map? (take 50 xs)))
         (let [cols (into [] (comp (take 200) (mapcat keys) (distinct)) xs)]
-          {:kind :table :rows xs :cols (if (seq cols) cols [:value]) :raw xs})
+          {:kind :table :rows xs :cols (if (seq cols) cols [:value]) :raw raw :set? set?})
         {:kind :seq :rows (vec (map-indexed (fn [i x] {:index i :value x}) xs))
-         :cols [:index :value] :raw xs}))
+         :cols [:index :value] :raw raw :set? set?}))
 
     :else
     {:kind :scalar :rows [{:value v}] :cols [:value] :raw v}))
+
+(defn- type-rank [x]
+  (cond
+    (nil? x) 0
+    (boolean? x) 1
+    (number? x) 2
+    (string? x) 3
+    (keyword? x) 4
+    (symbol? x) 5
+    :else 6))
+
+(defn- safe-val-compare
+  "Total, strictly transitive comparator over arbitrary Clojure values so TimSort
+  never throws on heterogeneous columns."
+  [a b]
+  (let [ra (type-rank a)
+        rb (type-rank b)]
+    (if (not= ra rb)
+      (compare ra rb)
+      (case (int ra)
+        0 0
+        1 (compare a b)
+        2 (let [na (and (float? a) (NaN? a))
+                nb (and (float? b) (NaN? b))]
+            (cond (and na nb) 0
+                  na 1
+                  nb -1
+                  (< a b) -1
+                  (> a b) 1
+                  :else 0))
+        (3 4 5) (compare a b)
+        (let [ca (.getName (class a))
+              cb (.getName (class b))]
+          (if (not= ca cb)
+            (compare ca cb)
+            (try (compare a b)
+                 (catch Exception _ (compare (pr-str a) (pr-str b))))))))))
 
 (defn- apply-view
   "Computes visible rows after filter and optional sort."
@@ -51,10 +90,7 @@
                             {:orig-idx i :row r}))))]
     (if sort-col
       (let [cmp (fn [a b]
-                  (let [va (get (:row a) sort-col)
-                        vb (get (:row b) sort-col)
-                        c (try (compare va vb)
-                               (catch Exception _ (compare (str va) (str vb))))]
+                  (let [c (safe-val-compare (get (:row a) sort-col) (get (:row b) sort-col))]
                     (if (= sort-dir :desc) (- c) c)))]
         (vec (sort cmp filtered)))
       filtered)))
@@ -83,10 +119,11 @@
     (pr-str k)))
 
 (defn- path-step-str
-  "Formats one tagged navigation step `[:nth i]` or `[:key k]` for `->`."
+  "Formats one tagged navigation step `[:nth i]`, `[:set-nth i]` or `[:key k]` for `->`."
   [[kind val]]
   (case kind
     :nth (str "(nth " val ")")
+    :set-nth (str "vec (nth " val ")")
     :key (if (keyword? val)
            (pr-str val)
            (str "(get " (quote-key-str val) ")"))))
@@ -101,14 +138,15 @@
         visible (apply-view cur)
         sel (when (< (:row cur) (count visible)) (nth visible (:row cur)))
         col-k (when (< (:col cur) (count (:cols (:view cur)))) (nth (:cols (:view cur)) (:col cur)))
+        nth-tag (if (:set? (:view cur)) :set-nth :nth)
         steps (vec (concat
                     (keep :step (rest frames))
                     (when sel
                       (case (:kind (:view cur))
-                        :table (cond-> [[:nth (:orig-idx sel)]]
+                        :table (cond-> [[nth-tag (:orig-idx sel)]]
                                  col-k (conj [:key col-k]))
                         :map [[:key (:key (:row sel))]]
-                        :seq [[:nth (:orig-idx sel)]]
+                        :seq [[nth-tag (:orig-idx sel)]]
                         nil))))]
     (cond
       (empty? steps) root
@@ -124,19 +162,20 @@
       (let [{:keys [orig-idx row]} (nth visible (min (:row cur) (dec (count visible))))
             cols (:cols (:view cur))
             col-k (nth cols (min (:col cur) (dec (count cols))))
+            nth-tag (if (:set? (:view cur)) :set-nth :nth)
             [label step target]
             (case (:kind (:view cur))
               :table (let [cell (get row col-k)]
                        (if (coll? cell)
-                         [(str "[" orig-idx "] " (pr-str col-k)) [:nth orig-idx] cell]
-                         [(str "[" orig-idx "]") [:nth orig-idx] row]))
+                         [(str "[" orig-idx "] " (pr-str col-k)) [nth-tag orig-idx] cell]
+                         [(str "[" orig-idx "]") [nth-tag orig-idx] row]))
               :map [(pr-str (:key row)) [:key (:key row)] (:value row)]
-              :seq [(str "[" orig-idx "]") [:nth orig-idx] (:value row)]
+              :seq [(str "[" orig-idx "]") [nth-tag orig-idx] (:value row)]
               nil)]
         (if (nil? label)
           st
           (let [steps (if (and (= :table (:kind (:view cur))) (coll? (get row col-k)))
-                        [{:label (str "[" orig-idx "]") :step [:nth orig-idx]
+                        [{:label (str "[" orig-idx "]") :step [nth-tag orig-idx]
                           :view (normalize-value row) :row 0 :col 0 :top 0
                           :filter-text "" :sort-col nil :sort-dir nil}
                          {:label (pr-str col-k) :step [:key col-k]

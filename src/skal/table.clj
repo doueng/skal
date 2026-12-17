@@ -40,15 +40,30 @@
           :else (str s (apply str (repeat (- w n) \space))))))
 
 (defn- fit-widths
-  "Shrinks the widest columns until the row fits in width."
+  "Shrinks the widest columns until the row fits in width (water-filling in
+  O(cols^2) rather than O(max-cell-width))."
   [widths width]
-  (let [gaps (* 2 (dec (count widths)))]
-    (loop [ws (vec widths)]
-      (let [total (+ gaps (reduce + ws))
-            i (when (seq ws) (apply max-key ws (range (count ws))))]
-        (if (or (<= total width) (nil? i) (<= (ws i) 4))
-          ws
-          (recur (update ws i dec)))))))
+  (if (empty? widths)
+    []
+    (let [gaps (* 2 (dec (count widths)))]
+      (loop [ws (vec widths)]
+        (let [total (+ gaps (reduce + 0 ws))
+              mx (reduce max 0 ws)]
+          (if (or (<= total width) (<= mx 4))
+            ws
+            (let [idxs (filterv #(= mx (ws %)) (range (count ws)))
+                  k (count idxs)
+                  second-mx (reduce (fn [acc w] (if (< w mx) (max acc w) acc)) 4 ws)
+                  step (- mx second-mx)
+                  excess (- total width)]
+              (if (<= (* k step) excess)
+                (recur (reduce #(assoc %1 %2 second-mx) ws idxs))
+                (let [q (quot excess k)
+                      r (rem excess k)
+                      split-at-i (- k r)]
+                  (reduce-kv (fn [v pos idx]
+                               (assoc v idx (- mx (if (>= pos split-at-i) (inc q) q))))
+                             ws idxs))))))))))
 
 (defn- style [color code s] (if color (str "\u001b[" code "m" s "\u001b[0m") s))
 
@@ -71,7 +86,7 @@
         cells (fn [r] (mapv #(cell % (get r %)) cols))
         rights (mapv (fn [k] (boolean (some #(right? k (get % k)) rows))) cols)
         rights (if index (into [true] rights) rights)
-        heads (mapv name (if index (into [:#] cols) cols))
+        heads (mapv #(if (keyword? %) (name %) (str %)) (if index (into [:#] cols) cols))
         widths (mapv (fn [i] (reduce max (display-width (heads i))
                                      (map #(display-width ((if index (into ["999"] (cells %)) (cells %)) i)) rows)))
                      (range (count heads)))

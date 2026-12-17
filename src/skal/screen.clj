@@ -208,21 +208,51 @@
         hits (set pos)
         last-hit (if (seq pos) (peek pos) 0)
         room (max 4 cols-room)
-        from (if (and (> (cols line) room) (>= last-hit (- room 2))) (max 0 (- last-hit (- room 4))) 0)
-        to (min n (+ from (- room (if (pos? from) 1 0))))
-        cut? (< to n)
-        to (if cut? (dec to) to)
+        clusters (loop [i 0 acc (transient [])]
+                   (if (>= i n)
+                     (persistent! acc)
+                     (let [j (width/next-boundary line i)
+                           raw (subs line i j)
+                           s (if (and (= 1 (- j i)) (= \newline (.charAt raw 0)))
+                               "↵"
+                               (shown-text raw))
+                           w (cols s)
+                           hit? (boolean (some hits (range i j)))]
+                       (recur j (conj! acc {:i i :j j :s s :w w :hit? hit?})))))
+        nc (count clusters)
+        total-w (reduce + 0 (map :w clusters))
+        last-ci (or (last (keep-indexed (fn [idx {:keys [i j]}] (when (and (<= i last-hit) (< last-hit j)) idx)) clusters))
+                    (dec nc))
+        w-thru-hit (if (pos? nc) (reduce + 0 (map :w (subvec clusters 0 (inc (max 0 last-ci))))) 0)
+        from-ci (if (and (> total-w room) (>= w-thru-hit (- room 1)))
+                  (let [target-w (max 1 (- room 3))]
+                    (loop [idx (max 0 last-ci) acc-w 0]
+                      (let [nw (+ acc-w (:w (nth clusters idx)))]
+                        (cond
+                          (> nw target-w) (min (inc idx) (max 0 last-ci))
+                          (zero? idx) 0
+                          :else (recur (dec idx) nw)))))
+                  0)
+        lead? (pos? from-ci)
+        avail (- room (if lead? 1 0))
+        tail-w (if (< from-ci nc) (reduce + 0 (map :w (subvec clusters from-ci))) 0)
+        cut? (> tail-w avail)
+        budget (if cut? (max 0 (dec avail)) avail)
+        end-ci (loop [idx from-ci used 0]
+                 (if (>= idx nc)
+                   idx
+                   (let [cw (:w (nth clusters idx))]
+                     (if (> (+ used cw) budget)
+                       idx
+                       (recur (inc idx) (+ used cw))))))
         on (if chosen? (str esc "[7;1m") (str esc "[1;36m"))
         off (if chosen? (str esc "[22m") (str esc "[22;39m"))
         sb (StringBuilder.)]
     (.append sb (if chosen? (str esc "[7m> ") "  "))
-    (when (pos? from) (.append sb "…"))
-    (loop [i from]
-      (when (< i to)
-        (let [c (.charAt ^String line i)
-              s (if (= c \newline) "↵" (shown c))]
-          (.append sb (if (hits i) (str on s off) s))
-          (recur (inc i)))))
+    (when lead? (.append sb "…"))
+    (doseq [idx (range from-ci end-ci)]
+      (let [{:keys [s hit?]} (nth clusters idx)]
+        (.append sb (if hit? (str on s off) s))))
     (when cut? (.append sb "…"))
     (when chosen? (.append sb (str esc "[0m")))
     (str sb)))

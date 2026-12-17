@@ -58,15 +58,31 @@
       (let [c0 (k (at buf j))]
         (loop [j j] (if (and (< (inc j) n) (= c0 (k (at buf (inc j))))) (recur (inc j)) j))))))
 
+(def ^:private max-count 10000)
+
 (defn- find-char
-  "f F t T: where the cursor lands looking for c on its line, or nil."
-  [buf cur kind c]
-  (let [[a b] (line-bounds buf cur)]
-    (case kind
-      "f" (some #(when (= c (at buf %)) %) (range (inc cur) b))
-      "t" (some #(when (= c (at buf %)) (dec %)) (range (+ cur 2) b))
-      "F" (some #(when (= c (at buf %)) %) (range (dec cur) (dec a) -1))
-      "T" (some #(when (= c (at buf %)) (inc %)) (range (- cur 2) (dec a) -1)))))
+  "f F t T: where the cursor lands looking for the nth c on its line, or nil."
+  ([buf cur kind c] (find-char buf cur kind c 1 false))
+  ([buf cur kind c n repeat?]
+   (when-let [ch (cond (char? c) c
+                       (and (string? c) (= 1 (count c))) (.charAt ^String c 0)
+                       :else nil)]
+     (let [[a b] (line-bounds buf cur)
+           start (case kind
+                   "f" (inc cur)
+                   "t" (if (and repeat? (< (inc cur) b) (= ch (at buf (inc cur)))) (+ cur 2) (inc cur))
+                   "F" (dec cur)
+                   "T" (if (and repeat? (>= (dec cur) a) (= ch (at buf (dec cur)))) (- cur 2) (dec cur)))
+           idxs (case kind
+                  ("f" "t") (range start b)
+                  ("F" "T") (range start (dec a) -1))
+           hit (nth (filter #(= ch (at buf %)) idxs) (dec (max 1 n)) nil)]
+       (when hit
+         (case kind
+           "f" hit
+           "t" (dec hit)
+           "F" hit
+           "T" (inc hit)))))))
 
 (defn motion
   "[target inclusive?] for motion key m from the cursor, or nil."
@@ -78,17 +94,23 @@
       " " [(min b (inc cur)) false]
       "0" [a false]
       "^" [(or (some #(when-not (Character/isWhitespace (at buf %)) %) (range a b)) b) false]
-      "$" [(max a (dec b)) true]
+      "$" (if (= a b) [a false] [(dec b) true])
       "w" [(next-start buf cur false) false]
       "W" [(next-start buf cur true) false]
       "b" [(prev-start buf cur false) false]
       "B" [(prev-start buf cur true) false]
-      "e" [(word-end buf cur false) true]
-      "E" [(word-end buf cur true) true]
-      ("f" "F" "t" "T") (when-let [p (find-char buf cur m arg)] [p (contains? #{"f" "t"} m)])
-      ";" (when-let [[k c] (:vi-find st)] (motion st k c))
+      "e" (if (>= cur (count buf))
+            [cur false]
+            (let [t (word-end buf cur false)] [t (and (< t (count buf)) (not= \newline (at buf t)))]))
+      "E" (if (>= cur (count buf))
+            [cur false]
+            (let [t (word-end buf cur true)] [t (and (< t (count buf)) (not= \newline (at buf t)))]))
+      ("f" "F" "t" "T") (when-let [p (find-char buf cur m arg 1 false)] [p (contains? #{"f" "t"} m)])
+      ";" (when-let [[k c] (:vi-find st)]
+            (when-let [p (find-char buf cur k c 1 true)] [p (contains? #{"f" "t"} k)]))
       "," (when-let [[k c] (:vi-find st)]
-              (motion st ({"f" "F" "F" "f" "t" "T" "T" "t"} k) c))
+            (let [rk ({"f" "F" "F" "f" "t" "T" "T" "t"} k)]
+              (when-let [p (find-char buf cur rk c 1 true)] [p (contains? #{"f" "t"} rk)])))
       nil)))
 
 (defn- kill [st a b]
@@ -180,8 +202,8 @@
         n (or count 1)
         done #(dissoc % :vi)]
     (cond
-      (and (re-matches #"[1-9]" k) (not find)) (assoc-in st [:vi :count] (+ (* 10 (or count 0)) (parse-long k)))
-      (and (= k "0") count (not find)) (assoc-in st [:vi :count] (* 10 count))
+      (and (re-matches #"[1-9]" k) (not find)) (assoc-in st [:vi :count] (min max-count (+ (* 10 (or count 0)) (parse-long k))))
+      (and (= k "0") count (not find)) (assoc-in st [:vi :count] (min max-count (* 10 count)))
       find
       (let [[kind] find]
         (if (= kind "r")
@@ -189,12 +211,11 @@
             (done (if (< cur (edit/line-end buf cur))
                     (assoc st :buf (str (subs buf 0 cur) k (subs buf (inc cur))))
                     st)))
-          (let [st (assoc st :vi-find [kind k])
-                tgt (reduce (fn [s _] (if-let [[t] (motion s kind k)] (assoc s :cur t) (reduced s))) st (range n))
-                m [(:cur tgt) (contains? #{"f" "t"} kind)]]
-            (done (cond (= (:cur tgt) (:cur st)) st
-                        op (operate st op m)
-                        :else (assoc st :cur (first m)))))))
+          (let [st (assoc st :vi-find [kind k])]
+            (done (if-let [p (find-char (:buf st) (:cur st) kind k n false)]
+                    (let [m [p (contains? #{"f" "t"} kind)]]
+                      (if op (operate st op m) (assoc st :cur p)))
+                    st)))))
       (contains? #{"f" "F" "t" "T" "r"} k) (assoc-in st [:vi :find] [k])
       op
       (done (cond

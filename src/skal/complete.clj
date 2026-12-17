@@ -249,7 +249,9 @@
                        :else word)
         slash (str/last-index-of expanded "/")
         dir-part (if slash (subs expanded 0 (inc slash)) "")
-        shown-dir (if slash (subs word 0 (inc (str/last-index-of word "/"))) "")
+        shown-dir (cond (= word "~") "~/"
+                        slash (if-let [ws (str/last-index-of word "/")] (subs word 0 (inc ws)) "")
+                        :else "")
         prefix (if slash (subs expanded (inc slash)) expanded)
         dir (java.io.File. ^String (st/resolve-path (if (= "" dir-part) "." dir-part)))]
     (for [n (sort (or (seq (.list dir)) []))

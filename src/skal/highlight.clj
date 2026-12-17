@@ -68,6 +68,13 @@
                 :else (recur (inc i) stack spans pairs q))
             (and clj-line? (= c \;))
             (recur (or (str/index-of buf "\n" i) n) stack spans pairs nil)
+            (and (not clj-line?) (= c \#)
+                 (let [nxt (when (< (inc i) n) (.charAt buf (inc i)))]
+                   (not (#{\( \{} nxt)))
+                 (or (zero? i) (Character/isWhitespace (.charAt buf (dec i)))))
+            (recur (or (str/index-of buf "\n" i) n) stack spans pairs nil)
+            (= c \\)
+            (recur (+ i 2) stack spans pairs nil)
             (or (= c \") (and (not clj-line?) (= c \')))
             (recur (inc i) stack spans pairs c)
             (open->close c)
@@ -108,6 +115,15 @@
                         (or (zero? i) (Character/isWhitespace (.charAt buf (dec i))))))
                (let [e (or (str/index-of buf "\n" i) n)]
                  (recur e cmd-pos? values-in? (conj! out [i e sgr-comment])))
+
+               ;; Clojure char literal or shell backslash escape
+               (= c \\)
+               (let [e (if (and clj-line? (< (inc i) n) (Character/isLetter (.charAt buf (inc i))))
+                         (loop [k (+ i 2)]
+                           (if (and (< k n) (Character/isLetterOrDigit (.charAt buf k)))
+                             (recur (inc k)) k))
+                         (min n (+ i 2)))]
+                 (recur e false values-in? out))
 
                ;; Quoted strings
                (or (= c \") (and (not clj-line?) (= c \')))
