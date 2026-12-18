@@ -58,6 +58,12 @@ echo '== snabb only (snabb-only: no Python, no bb)'
 # snabb-only comes from ~/guix (desktop/bin); elsewhere this step is skipped.
 if command -v snabb-only >/dev/null; then snabb-only; else echo 'SKIPPED: no snabb-only on PATH'; fi
 
+echo '== every src/skal namespace is embedded in the static binary (src/embedded.zig)'
+# A namespace left out loads in snabb -cp src but not in the static skal.
+for f in src/skal/*.clj; do
+  grep -qF "@embedFile(\"${f#src/}\")" src/embedded.zig || { echo "src/embedded.zig: $f is not embedded"; exit 1; }
+done
+
 echo '== native build reaches into no other project (virke-guard)'
 if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
   zig build test
