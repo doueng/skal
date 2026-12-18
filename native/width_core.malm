@@ -1,0 +1,295 @@
+;; Verified pure core of skal's Unicode display-width and grapheme-cluster engine.
+;; Emitted to native/width_core_malm.zig and delegated from native/width.zig.
+
+;; Grapheme classes packed in bits 2..5 of each width-table value.
+(defconst ^u16 class-other 0u16)
+(defconst ^u16 class-extend 1u16)
+(defconst ^u16 class-zwj 2u16)
+(defconst ^u16 class-prepend 3u16)
+(defconst ^u16 class-ri 4u16)
+(defconst ^u16 class-l 5u16)
+(defconst ^u16 class-v 6u16)
+(defconst ^u16 class-t 7u16)
+(defconst ^u16 class-syllable 8u16)
+(defconst ^u16 class-control 9u16)
+(defconst ^u16 class-modifier 10u16)
+
+;; Upper bound on run-table length so midpoint arithmetic (lo + hi + 1) never overflows.
+(defconst ^usize max-table-len 2000000usize)
+
+;; Inductive binary search over the run-encoded Unicode width/grapheme table.
+;; Uses the 256-codepoint block index when available, clamped to valid table bounds.
+(defn ^:total ^u16 lookup-props
+  [^(slice u32) starts ^(slice u16) values ^(slice u16) blocks ^u32 cp]
+  {:requires {:non-empty (> (len starts) 0usize)
+              :same-len (= (len values) (len starts))
+              :bounded (< (len starts) max-table-len)}}
+  (let [^usize last (- (len starts) 1usize)
+        ^usize blk (as usize (shr cp 8u32))
+        ^usize raw-lo (if (< blk (len blocks))
+                        (as usize (aget blocks blk))
+                        0usize)
+        ^usize raw-hi (if (< (+ blk 1usize) (len blocks))
+                        (as usize (aget blocks (+ blk 1usize)))
+                        last)
+        ^usize hi0 (if (<= raw-hi last) raw-hi last)
+        ^usize lo0 (if (<= raw-lo hi0) raw-lo 0usize)]
+    (loop [^usize lo lo0
+           ^usize hi hi0]
+      {:invariant {:ordered (<= lo hi)
+                   :in-bounds (< hi (len starts))}
+       :variant (- hi lo)}
+      (if (< lo hi)
+        (let [^usize mid (quot (+ (+ lo hi) 1usize) 2usize)]
+          (if (<= (aget starts mid) cp)
+            (recur mid hi)
+            (recur lo (- mid 1usize))))
+        (aget values lo)))))
+
+;; Extract grapheme class (bits 2..5) from a packed property value.
+(defn ^:total ^:opaque ^u16 klass [^u16 v]
+  {:ensures {:range (<= % 15u16)}}
+  (bit-and (shr v 2u16) 15u16))
+
+;; Extract standalone display width (bits 0..1) from a packed property value.
+(defn ^:total ^:opaque ^u8 prop-width [^u16 v]
+  {:ensures {:range (<= % 3u8)}}
+  (as u8 (bit-and v 3u16)))
+
+;; Test bit b of a packed property value.
+(defn ^:total ^bool prop-bit [^u16 v ^u16 b]
+  {:requires {:valid-bit (< b 16u16)}}
+  (= (bit-and (shr v b) 1u16) 1u16))
+
+;; Named property bit predicates (matching src/skal/width_table.clj).
+(defn ^:total ^bool is-ext-pict [^u16 v]
+  (prop-bit v 6u16))
+
+(defn ^:total ^bool is-emoji-vs-base [^u16 v]
+  (prop-bit v 7u16))
+
+(defn ^:total ^bool is-incb-consonant [^u16 v]
+  (prop-bit v 8u16))
+
+(defn ^:total ^bool is-incb-linker [^u16 v]
+  (prop-bit v 9u16))
+
+(defn ^:total ^bool is-modifier-base [^u16 v]
+  (prop-bit v 10u16))
+
+;; Hangul LV syllable check with overflow-safe lower bound on U+AC00 (44032).
+(defn ^:total ^bool is-hangul-lv [^u32 pcp ^u16 pk]
+  (and (= pk class-syllable)
+       (>= pcp 0xAC00u32)
+       (= (rem (- pcp 0xAC00u32) 28u32) 0u32)))
+
+;; Regional-indicator run counter (wrapping avoids overflow on pathological runs).
+(defn ^:total ^u32 next-ri [^u16 v ^u32 ri]
+  (if (= (klass v) class-ri)
+    (+% ri 1u32)
+    0u32))
+
+;; Emoji ZWJ sequence automaton state: 0 = none, 1 = ExtPict/Extend, 2 = after ZWJ.
+(defn ^:total ^:opaque ^u8 next-emoji [^u16 v ^u8 emoji]
+  {:ensures {:state-range (<= % 2u8)}}
+  (let [^u16 k (klass v)]
+    (cond
+      (is-ext-pict v) 1u8
+      (and (= k class-extend) (= emoji 1u8)) 1u8
+      (and (= k class-zwj) (= emoji 1u8)) 2u8
+      :else 0u8)))
+
+;; Indic Conjunct Break automaton state: 0 = none, 2 = seen Linker (+ Extend/ZWJ).
+(defn ^:total ^:opaque ^u8 next-incb [^u16 v ^u8 incb]
+  {:ensures {:state-range (<= % 2u8)}}
+  (let [^u16 k (klass v)]
+    (cond
+      (is-incb-linker v) 2u8
+      (and (or (= k class-extend) (= k class-zwj)) (= incb 2u8)) 2u8
+      :else 0u8)))
+
+;; UAX #29 + Ghostty/skal grapheme-cluster join predicate.
+(defn ^:total ^bool joins [^u32 pcp ^u16 pv ^u16 v ^u32 ri ^u8 emoji ^u8 incb]
+  (let [^u16 pk (klass pv)
+        ^u16 k (klass v)
+        ^bool lv (is-hangul-lv pcp pk)]
+    (cond
+      (or (= pk class-control) (= k class-control)) false
+      (or (= k class-extend) (= k class-zwj)) true
+      (= pk class-prepend) true
+      :else
+      (or (and (= pk class-l) (or (= k class-l) (= k class-v) (= k class-syllable)))
+          (and (or (= pk class-v) lv) (or (= k class-v) (= k class-t)))
+          (and (or (= pk class-t) (= pk class-syllable)) (= k class-t))
+          (and (= incb 2u8) (is-incb-consonant v))
+          (and (= pk class-zwj) (= emoji 2u8) (is-ext-pict v))
+          (and (= pk class-ri) (= k class-ri) (= (rem ri 2u32) 1u32))
+          (and (= k class-modifier) (is-modifier-base pv))))))
+
+;; Variation selectors FE0F/FE0E only affect width on emoji variation bases.
+(defn ^:total ^bool skip-variation-selector [^u32 cp ^u16 pv]
+  (and (or (= cp 0xFE0Fu32) (= cp 0xFE0Eu32))
+       (not (is-emoji-vs-base pv))))
+
+;; Updated cluster width when cp/v joins an active cluster.
+(defn ^:total ^:opaque ^u8 joined-width [^u8 cur-w ^u32 cp ^u16 v]
+  {:requires {:valid-width (<= cur-w 3u8)}
+   :ensures {:valid-width (<= % 3u8)}}
+  (cond
+    (= cp 0xFE0Fu32) 2u8
+    (= cp 0xFE0Eu32) 1u8
+    (and (> (prop-width v) 0u8) (not= (klass v) class-modifier)) 2u8
+    :else cur-w))
+
+;; End byte offset of a CSI, OSC, or 2-byte/nF escape sequence starting at ESC (b[i]).
+;; Proved total, strictly advancing (> i), and within (len b) by loop induction.
+(defn ^:total ^usize escape-end [^(slice u8) b ^usize i]
+  {:requires {:in-bounds (< i (len b))}
+   :ensures {:progress (> % i)
+             :in-bounds (<= % (len b))}}
+  (let [^usize j0 (+ i 1usize)]
+    (if (>= j0 (len b))
+      j0
+      (let [^u8 lead (aget b j0)]
+        (cond
+          (= lead 0x5Bu8)
+          (let [^usize j1 (+ j0 1usize)
+                ^usize j2 (loop [^usize j j1]
+                            {:invariant {:lb (>= j j1)
+                                         :ub (<= j (len b))}
+                             :variant (- (len b) j)}
+                            (if (and (< j (len b)) (>= (aget b j) 0x30u8) (<= (aget b j) 0x3Fu8))
+                              (recur (+ j 1usize))
+                              j))
+                ^usize j3 (loop [^usize j j2]
+                            {:invariant {:lb (>= j j2)
+                                         :ub (<= j (len b))}
+                             :variant (- (len b) j)}
+                            (if (and (< j (len b)) (>= (aget b j) 0x20u8) (<= (aget b j) 0x2Fu8))
+                              (recur (+ j 1usize))
+                              j))]
+            (if (and (< j3 (len b)) (>= (aget b j3) 0x40u8) (<= (aget b j3) 0x7Eu8))
+              (+ j3 1usize)
+              (+ i 2usize)))
+
+          (= lead 0x5Du8)
+          (let [^usize j1 (+ j0 1usize)
+                ^usize j2 (loop [^usize j j1]
+                            {:invariant {:lb (>= j j1)
+                                         :ub (<= j (len b))}
+                             :variant (- (len b) j)}
+                            (if (and (< j (len b)) (not= (aget b j) 0x07u8) (not= (aget b j) 0x1Bu8))
+                              (recur (+ j 1usize))
+                              j))]
+            (cond
+              (and (< j2 (len b)) (= (aget b j2) 0x07u8))
+              (+ j2 1usize)
+
+              (and (< j2 (len b)) (< (+ j2 1usize) (len b)) (= (aget b j2) 0x1Bu8) (= (aget b (+ j2 1usize)) 0x5Cu8))
+              (+ j2 2usize)
+
+              :else j2))
+
+          :else
+          (let [^usize j2 (loop [^usize j j0]
+                            {:invariant {:lb (>= j j0)
+                                         :ub (<= j (len b))}
+                             :variant (- (len b) j)}
+                            (if (and (< j (len b)) (>= (aget b j) 0x20u8) (<= (aget b j) 0x2Fu8))
+                              (recur (+ j 1usize))
+                              j))]
+            (if (and (< j2 (len b)) (>= (aget b j2) 0x30u8) (<= (aget b j2) 0x7Eu8))
+              (+ j2 1usize)
+              (+ i 1usize))))))))
+
+;; Completed grapheme cluster span and terminal cell width.
+(defstruct Cluster
+  [^usize start
+   ^usize end
+   ^u8 width]
+  {:invariant {:valid-width (<= width 3u8)
+               :ordered (<= start end)}
+   :defaults {:start 0usize
+              :end 0usize
+              :width 0u8}})
+
+;; Pure mutable grapheme-cluster accumulator state used by Walker.
+(defstruct ClusterState
+  [^usize start
+   ^u8 cw
+   ^bool active
+   ^u32 pcp
+   ^u16 pv
+   ^u32 ri
+   ^u8 emoji
+   ^u8 incb]
+  {:invariant {:valid-width (<= cw 3u8)
+               :valid-emoji (<= emoji 2u8)
+               :valid-incb (<= incb 2u8)}
+   :defaults {:start 0usize
+              :cw 0u8
+              :active false
+              :pcp 0u32
+              :pv 0u16
+              :ri 0u32
+              :emoji 0u8
+              :incb 0u8}})
+
+(defn ^:total ^(? Cluster) cluster-flush [^(&mut ClusterState) st ^usize at]
+  {:requires {:ordered (or (not (. st :active)) (<= (. st :start) at))}
+   :ensures {:cleared (not (. st :active))}}
+  (if (. st :active)
+    (let [^Cluster c (Cluster (. st :start) at (. st :cw))]
+      (set! (. st :active) false)
+      (some c))
+    nil))
+
+(defn ^:total ^void cluster-begin [^(&mut ClusterState) st ^usize at ^u32 cp ^u16 v]
+  {:ensures {:activated (. st :active)
+             :at-start (= (. st :start) at)}}
+  (set! (. st :start) at)
+  (set! (. st :cw) (prop-width v))
+  (set! (. st :active) true)
+  (set! (. st :pcp) cp)
+  (set! (. st :pv) v))
+
+(defn ^:total ^void cluster-reset-ext [^(&mut ClusterState) st]
+  {:ensures {:zeroed (and (= (. st :ri) 0u32) (= (. st :emoji) 0u8) (= (. st :incb) 0u8))
+             :preserves-active (= (. st :active) (. (old st) :active))}}
+  (set! (. st :ri) 0u32)
+  (set! (. st :emoji) 0u8)
+  (set! (. st :incb) 0u8))
+
+(defn ^:total ^(? Cluster) cluster-step-ascii [^(&mut ClusterState) st ^usize at ^u32 cp ^u16 v]
+  {:requires {:ordered (or (not (. st :active)) (<= (. st :start) at))}
+   :ensures {:activated (. st :active)
+             :at-start (= (. st :start) at)
+             :zeroed-ext (and (= (. st :ri) 0u32) (= (. st :emoji) 0u8) (= (. st :incb) 0u8))}}
+  (let [^(? Cluster) done (cluster-flush st at)]
+    (cluster-begin st at cp v)
+    (cluster-reset-ext st)
+    done))
+
+(defn ^:total ^(? Cluster) cluster-step [^(&mut ClusterState) st ^usize at ^u32 cp ^u16 v]
+  {:requires {:ordered (or (not (. st :active)) (<= (. st :start) at))}
+   :ensures {:activated (. st :active)}}
+  (let [^u32 ri2 (next-ri v (. st :ri))
+        ^u8 emoji2 (next-emoji v (. st :emoji))
+        ^u8 incb2 (next-incb v (. st :incb))]
+    (if (and (. st :active) (joins (. st :pcp) (. st :pv) v (. st :ri) (. st :emoji) (. st :incb)))
+      (if (skip-variation-selector cp (. st :pv))
+        nil
+        (do
+          (set! (. st :cw) (joined-width (. st :cw) cp v))
+          (set! (. st :pcp) cp)
+          (set! (. st :pv) v)
+          (set! (. st :ri) ri2)
+          (set! (. st :emoji) emoji2)
+          (set! (. st :incb) incb2)
+          nil))
+      (let [^(? Cluster) done (cluster-flush st at)]
+        (cluster-begin st at cp v)
+        (set! (. st :ri) ri2)
+        (set! (. st :emoji) emoji2)
+        (set! (. st :incb) incb2)
+        done))))

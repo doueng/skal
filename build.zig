@@ -124,6 +124,21 @@ pub fn build(b: *std.Build) void {
     }) });
     test_step.dependOn(&b.addRunArtifact(width_tests).step);
 
+    const malm_bin = b.option([]const u8, "malm", "Path to malm binary") orelse "malm";
+    const malm_step = b.step("malm", "Regenerate Zig modules from Malm sources");
+    const malm_verify_step = b.step("malm-verify", "Verify Malm sources with Z3");
+    for (malm_modules) |m| {
+        const gen = b.addSystemCommand(&.{ malm_bin, "emit-module", m[0], "-o", m[1] });
+        gen.setCwd(b.path("."));
+        gen.has_side_effects = true;
+        malm_step.dependOn(&gen.step);
+
+        const ver = b.addSystemCommand(&.{ malm_bin, "verify", m[0], "--manifest" });
+        ver.setCwd(b.path("."));
+        ver.has_side_effects = true;
+        malm_verify_step.dependOn(&ver.step);
+    }
+
     if (b.option(bool, "image", "append pre-booted skal core image (default true)") orelse true) {
         const dump = b.addRunArtifact(exe);
         dump.addArg("--dump-image");
@@ -139,3 +154,7 @@ pub fn build(b: *std.Build) void {
         b.getInstallStep().dependOn(&install.step);
     }
 }
+
+pub const malm_modules = [_][2][]const u8{
+    .{ "native/width_core.malm", "native/width_core_malm.zig" },
+};
