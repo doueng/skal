@@ -36,7 +36,7 @@
   "Loads everything the first line needs, off the main thread."
   []
   (reset! preloaded (future (try (require 'skal.run 'skal.complete 'skal.table 'skal.edit 'skal.vi
-                                          'skal.history 'skal.highlight 'skal.preview 'skal.guixenv)
+                                          'skal.history 'skal.highlight 'skal.preview 'skal.guixenv 'skal.facts)
                                  ;; Before the first line runs: the Guix session's
                                  ;; variables when started from a stripped env.
                                  ((resolve 'skal.guixenv/load!) st/env)

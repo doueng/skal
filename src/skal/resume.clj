@@ -7,6 +7,7 @@
   report itself; skal reports again at the next prompt, after the program
   ends, so the pane comes back as skal."
   (:require [clojure.string :as str]
+            [skal.facts :as facts]
             [skal.state :as st])
   (:import [java.security MessageDigest]
            [java.util Base64]))
@@ -41,6 +42,7 @@
   "The sequence to write before this prompt, or nil: only in a Rex pane,
   and only when the folder changed or a line ran since the last report."
   [ran?]
+  (facts/emit-cwd! @st/cwd @st/env)
   (when-let [t (token @st/env)]
     (let [cwd @st/cwd]
       (when (or ran? (not= cwd @last-report))

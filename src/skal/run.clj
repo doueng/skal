@@ -2,6 +2,7 @@
   "Running and printing one line, shared by the interactive shell and
   skal -c. Kept apart from skal.repl so -c does not load the editor."
   (:require [skal.exec :as exec]
+            [skal.facts :as facts]
             [skal.parse :as parse]
             [skal.state :as st]))
 
@@ -53,5 +54,8 @@
              (let [v (exec/eval-form f)] (print v)))
            (reset! st/last-exit 0)
            0)
-    :shell (exec/run-line (parse/parse line) {:mode :interactive :emit print :src line})))
+    :shell (let [t0 (System/currentTimeMillis)
+                 rc (exec/run-line (parse/parse line) {:mode :interactive :emit print :src line})]
+             (facts/emit-cmd! @st/cwd (if (number? rc) rc 0) (- (System/currentTimeMillis) t0))
+             rc)))
 
