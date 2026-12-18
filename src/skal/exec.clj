@@ -564,7 +564,7 @@
 (defn- file-lines [path]
   (value/reader-lines (value/stream-reader (FileInputStream. ^String (st/resolve-path path))) nil))
 
-(declare run-plan)
+(declare run-plan run-plan*)
 
 (defn run-pipeline
   "Runs one pipeline. mode :interactive lets a trailing program write to the
@@ -582,7 +582,50 @@
           {:exit 0})
       (run-plan plan mode bg? cmd))))
 
+;; ------------------------------------------------------------ kaj native hand-off
+
+(def ^:const native-child-fd
+  "The fd a foreground program finds kaj's native socket on (KAJ_NATIVE_FD=3)."
+  3)
+
+(defn- native-fd
+  "The live socket kaj handed skal as KAJ_NATIVE_FD: its number when the
+  variable names an fd >= 3 that is an open socket here, else nil (a stale
+  number from an ancestor, or no kaj)."
+  []
+  (when-let [n (some-> (get @st/env "KAJ_NATIVE_FD") parse-long)]
+    (when (and (>= n 3)
+               (str/starts-with? (try (str (java.nio.file.Files/readSymbolicLink
+                                            (java.nio.file.Paths/get (str "/proc/self/fd/" n) (into-array String []))))
+                                      (catch Exception _ ""))
+                                 "socket:"))
+      n)))
+
+(defn- native!
+  "Calls skal.native/sym when running as the native binary; nil elsewhere."
+  [sym & args]
+  (when-let [f (and (find-ns 'skal.native) (resolve (symbol "skal.native" (name sym))))]
+    (apply f args)))
+
+(defn- hand-off-fd
+  "kaj's native socket fd when plan is one program run in the foreground
+  (a TUI such as tern may bind its own SGTG v2 surface), else nil. Pipelines,
+  captures and background jobs never get it: several processes on one
+  socketpair would fight over the pane."
+  [plan mode bg?]
+  ;; Redirections name only fds 0-2 (skal.parse), so fd 3 is always free.
+  (let [stg (first plan)]
+    (when (and (= 1 (count plan)) (= :ext (:run stg)) (not bg?) (= mode :interactive))
+      (native-fd))))
+
 (defn- run-plan [plan mode bg? cmd]
+  (if-let [nfd (hand-off-fd plan mode bg?)]
+    (do (native! 'sgtg2-hand-off!)
+        (try (run-plan* plan mode bg? cmd nfd)
+             (finally (native! 'sgtg2-take-back! nfd))))
+    (run-plan* plan mode bg? cmd nil)))
+
+(defn- run-plan* [plan mode bg? cmd hand-fd]
   (let [n (count plan)
         pgid (atom nil)
         job (atom {:pids [] :codes {} :cmd cmd :state :running})
@@ -696,10 +739,11 @@
                        next-clj? (and (not last?) (= :clj (:run (nth plan (inc i)))))
                        [flat-r flat-w] (when (and flat-ok? next-clj? (not (user-fds 4))) (px/pipe))
                        opens (redirect-opens (:redirs stg))
-                       ipc-env (cond-> (or (:env stg) {})
+                       ;; Only a foreground hand-off sees KAJ_NATIVE_FD, at fd 3.
+                       ipc-env (cond-> (assoc (or (:env stg) {}) "KAJ_NATIVE_FD" (when hand-fd (str native-child-fd)))
                                  data-memfd (assoc "SKAL_DATA_FD" "3")
                                  flat-w (assoc "SKAL_OUT_FD" "4"))
-                       close-from (cond flat-w 5 data-memfd 4 :else 3)
+                       close-from (cond flat-w 5 (or data-memfd hand-fd) 4 :else 3)
                        ;; Prevent dup2(data-memfd, 3) from clobbering flat-w when flat-w == 3.
                        flat-w-tmp (when (and data-memfd (= flat-w 3)) (px/dup-above flat-w 5))
                        flat-w-src (or flat-w-tmp flat-w)
@@ -715,6 +759,7 @@
                                                  out-w (conj [out-w 1])
                                                  data-memfd (conj [data-memfd 3])
                                                  flat-w-src (conj [flat-w-src 4])
+                                                 hand-fd (conj [hand-fd native-child-fd])
                                                  true (into (redirect-dups (:redirs stg))))
                                          :open opens})
                              (catch clojure.lang.ExceptionInfo e

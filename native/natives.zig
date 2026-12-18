@@ -171,6 +171,22 @@ fn sgtg2PutValueF(args: []Value) E!Value {
     return if (sgtg2.global.putValueSnapshot(api.str.bytesOf(args[0]))) .true else .false;
 }
 
+/// (skal.native/sgtg2-hand-off!): detach skal's own SGTG v2 surface, if
+/// bound, before a foreground child gets KAJ_NATIVE_FD. True when it was.
+fn sgtg2HandOffF(args: []Value) E!Value {
+    if (args.len != 0) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-hand-off!", .{args.len});
+    return if (sgtg2.global.handOff()) .true else .false;
+}
+
+/// (skal.native/sgtg2-take-back! fd): after the foreground child, rebind
+/// skal's surface, or detach whatever the child left bound on fd.
+fn sgtg2TakeBackF(args: []Value) E!Value {
+    if (args.len != 1) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-take-back!", .{args.len});
+    if (!args[0].isFix()) return api.err.throwf(.IllegalArgumentException, "sgtg2-take-back! takes an fd", .{});
+    const fd = args[0].fix();
+    return if (sgtg2.global.takeBack(if (fd >= 0 and fd <= std.math.maxInt(i32)) @intCast(fd) else -1)) .true else .false;
+}
+
 /// Defines the natives in the skal.native namespace.
 pub fn register() !void {
     const native_ns = try api.ns.findOrCreateNs(try api.ns.intern(null, "skal.native"));
@@ -181,6 +197,8 @@ pub fn register() !void {
     _ = try api.ns.defNative(native_ns, "cut", try api.builtins.makeNative("skal.native/cut", cutF));
     _ = try api.ns.defNative(native_ns, "sgtg2-active?", try api.builtins.makeNative("skal.native/sgtg2-active?", sgtg2ActiveF));
     _ = try api.ns.defNative(native_ns, "sgtg2-put-value!", try api.builtins.makeNative("skal.native/sgtg2-put-value!", sgtg2PutValueF));
+    _ = try api.ns.defNative(native_ns, "sgtg2-hand-off!", try api.builtins.makeNative("skal.native/sgtg2-hand-off!", sgtg2HandOffF));
+    _ = try api.ns.defNative(native_ns, "sgtg2-take-back!", try api.builtins.makeNative("skal.native/sgtg2-take-back!", sgtg2TakeBackF));
 }
 
 /// Every embedded skal namespace, for snabb.embed's libs.

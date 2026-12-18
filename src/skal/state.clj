@@ -72,5 +72,8 @@
         f (java.io.File. p)]
     (str (.normalize (.toPath (if (.isAbsolute f) f (java.io.File. ^String @cwd p)))))))
 
-(defn env-vector [extra]
-  (mapv (fn [[k v]] (str k "=" v)) (merge @env extra)))
+(defn env-vector
+  "The child's environment as K=V strings: env with extra merged in; a nil
+  value in extra leaves that variable out."
+  [extra]
+  (into [] (keep (fn [[k v]] (when (some? v) (str k "=" v)))) (merge @env extra)))

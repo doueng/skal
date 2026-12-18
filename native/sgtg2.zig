@@ -24,6 +24,8 @@ pub const Client = struct {
     writer: proto.SlabWriter = undefined,
     surface_id: u64 = 0,
     req_seq: u64 = 1,
+    /// Detached for a foreground child (handOff); takeBack rebinds.
+    handed_off: bool = false,
 
     pub fn probe(self: *Client) bool {
         if (self.probed) return self.active;
@@ -89,10 +91,9 @@ pub const Client = struct {
         self.writer = proto.SlabWriter.init(slab, sid);
         slab.hdr.caps = proto.CAP_GRID | proto.CAP_PROSE_SPANS | proto.CAP_TABLES;
 
-        var payload: proto.AttachSurfacePayload = .{ .surface_id = sid, .wl_surface_id = 0, .flags = 1 };
-        _ = std.fmt.bufPrint(&payload.tag, "sgtg2-skal-{d}", .{pid}) catch {};
+        self.surface_id = sid;
         const op: proto.KajOp = if (via_kaj) .native_bind else .attach_surface;
-        proto.sendMsgWithFds(ctrl_fd, .{ .opcode = @intFromEnum(op), .req_id = self.req_seq }, std.mem.asBytes(&payload), &.{ slab_fd, wake_fd, input_fd }) catch {
+        self.sendBind(ctrl_fd, op, slab_fd, wake_fd, input_fd) catch {
             proto.munmapInputRing(ring);
             proto.munmapSlab(slab);
             _ = linux.close(slab_fd);
@@ -108,10 +109,47 @@ pub const Client = struct {
         self.input_fd = input_fd;
         self.slab = slab;
         self.input_ring = ring;
-        self.surface_id = sid;
         self.via_kaj = via_kaj;
         self.active = true;
         return true;
+    }
+
+    fn sendBind(self: *Client, ctrl_fd: i32, op: proto.KajOp, slab_fd: i32, wake_fd: i32, input_fd: i32) !void {
+        var payload: proto.AttachSurfacePayload = .{ .surface_id = self.surface_id, .wl_surface_id = 0, .flags = 1 };
+        _ = std.fmt.bufPrint(&payload.tag, "sgtg2-skal-{d}", .{self.surface_id & 0xFFFFFFFF}) catch {};
+        try proto.sendMsgWithFds(ctrl_fd, .{ .opcode = @intFromEnum(op), .req_id = self.req_seq }, std.mem.asBytes(&payload), &.{ slab_fd, wake_fd, input_fd });
+    }
+
+    fn sendDetach(self: *Client, ctrl_fd: i32) bool {
+        proto.sendMsgWithFds(ctrl_fd, .{ .opcode = @intFromEnum(proto.KajOp.detach_surface), .req_id = self.req_seq }, &.{}, &.{}) catch return false;
+        self.req_seq += 1;
+        return true;
+    }
+
+    /// Before a foreground child gets KAJ_NATIVE_FD: when skal's own
+    /// surface is bound in kaj, detach it so the child can bind its own.
+    /// Never probes: a shell that never attached has nothing to hand off.
+    pub fn handOff(self: *Client) bool {
+        if (!self.active or !self.via_kaj or self.ctrl_fd < 0) return false;
+        if (!self.sendDetach(self.ctrl_fd)) return false;
+        self.active = false;
+        self.handed_off = true;
+        return true;
+    }
+
+    /// After the foreground child exits or stops: rebind skal's surface
+    /// when handOff detached it, else detach whatever the child left bound
+    /// on ctrl_fd (the shared KAJ_NATIVE_FD; -1 for none) so the pane is VT again.
+    pub fn takeBack(self: *Client, ctrl_fd: i32) bool {
+        if (self.handed_off) {
+            self.handed_off = false;
+            self.sendBind(self.ctrl_fd, .native_bind, self.slab_fd, self.wake_fd, self.input_fd) catch return false;
+            self.req_seq += 1;
+            self.active = true;
+            return true;
+        }
+        if (ctrl_fd < 0) return false;
+        return self.sendDetach(ctrl_fd);
     }
 
     pub fn isActive(self: *Client) bool {
@@ -253,4 +291,49 @@ test "skal SGTG v2 writeFrame writes TableDesc and clipped column TextSpans" {
     const hit = slot.tables[0].hitTest(300, 50).?;
     try std.testing.expect(hit.in_header);
     try std.testing.expectEqual(@as(u16, 1), hit.col);
+}
+
+fn expectOp(fd: i32, op: proto.KajOp, n_fds: usize) !void {
+    var fds: [proto.MAX_CTRL_FDS]i32 = @splat(-1);
+    const res = try proto.recvMsgWithFdsAlloc(fd, std.testing.allocator, 4096, &fds);
+    defer std.testing.allocator.free(res.payload);
+    for (0..res.fd_count) |k| _ = linux.close(fds[k]);
+    try std.testing.expectEqual(@intFromEnum(op), res.hdr.opcode);
+    try std.testing.expectEqual(n_fds, res.fd_count);
+}
+
+test "handOff detaches skal's surface over KAJ_NATIVE_FD and takeBack rebinds the same slab" {
+    var sv: [2]i32 = .{ -1, -1 };
+    try std.testing.expectEqual(@as(usize, 0), linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &sv));
+    defer _ = linux.close(sv[0]);
+    defer _ = linux.close(sv[1]);
+
+    var c: Client = .{ .probed = true };
+    try std.testing.expect(c.attachSocket(sv[1], true));
+    try expectOp(sv[0], .native_bind, 3);
+
+    try std.testing.expect(c.handOff());
+    try std.testing.expect(!c.active);
+    try expectOp(sv[0], .detach_surface, 0);
+    // A second handOff while the child runs sends nothing.
+    try std.testing.expect(!c.handOff());
+
+    try std.testing.expect(c.takeBack(sv[1]));
+    try std.testing.expect(c.active);
+    try expectOp(sv[0], .native_bind, 3);
+    // The slab survived the hand-off: skal can still publish frames.
+    try std.testing.expect(c.publishSpansAndTables(0, 0, 0, &.{}, &.{}));
+}
+
+test "takeBack without a hand-off detaches what the child left bound" {
+    var sv: [2]i32 = .{ -1, -1 };
+    try std.testing.expectEqual(@as(usize, 0), linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &sv));
+    defer _ = linux.close(sv[0]);
+    defer _ = linux.close(sv[1]);
+
+    var c: Client = .{ .probed = true };
+    try std.testing.expect(!c.handOff());
+    try std.testing.expect(c.takeBack(sv[1]));
+    try expectOp(sv[0], .detach_surface, 0);
+    try std.testing.expect(!c.takeBack(-1));
 }
