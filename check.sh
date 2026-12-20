@@ -218,11 +218,11 @@ echo '== Ctrl+R history search'
 XDG_DATA_HOME=$XDG_DATA_HOME/history-search XDG_CONFIG_HOME=$XDG_DATA_HOME/noconfig snabb bench/pty.clj script '\u00a0  ' test/session/history_search.json -- snabb -cp src -m skal.main >/dev/null
 echo 'history search ok'
 
-echo '== Rex pane: job control, and the autosuggestion stays on the input line'
-# skal in panes of a throwaway Rex server, as rexdrive scenarios (guix's
-# desktop/build/rexdrive): the prompt, Ctrl+Z, fg, Ctrl+C and Alt+Space; and
+echo '== Kaj pane: job control, and the autosuggestion stays on the input line'
+# skal in panes of throwaway headless Kaj daemons, as kajdrive scenarios (kaj's
+# drive/kajdrive.clj): the prompt, Ctrl+Z, fg, Ctrl+C and Alt+Space; and
 # T330's history autosuggestion, each screen and cursor against
-# test/rex/golden. Exit 2 means no rexdrive was found: skipped.
-status=0; snabb test/rex_session.clj || status=$?
-if [ $status = 2 ]; then echo 'skip: no rexdrive (REXDRIVE or :rexdrive in local.edn)'; elif [ $status != 0 ]; then exit $status; fi
+# test/kaj/golden. Exit 2 means no kajdrive was found: skipped.
+status=0; snabb test/kaj_session.clj || status=$?
+if [ $status = 2 ]; then echo 'skip: no kajdrive (KAJDRIVE or :kajdrive in local.edn)'; elif [ $status != 0 ]; then exit $status; fi
 
