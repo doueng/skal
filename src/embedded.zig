@@ -14,6 +14,7 @@ pub const libs = [_]Lib{
     .{ .name = "skal.parse", .src = @embedFile("skal/parse.clj") },
     .{ .name = "skal.parinfer", .src = @embedFile("skal/parinfer.clj") },
     .{ .name = "skal.value", .src = @embedFile("skal/value.clj") },
+    .{ .name = "skal.lscolors", .src = @embedFile("skal/lscolors.clj") },
     .{ .name = "skal.table", .src = @embedFile("skal/table.clj") },
     .{ .name = "skal.stream", .src = @embedFile("skal/stream.clj") },
     .{ .name = "skal.dirs", .src = @embedFile("skal/dirs.clj") },

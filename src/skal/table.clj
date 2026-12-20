@@ -4,7 +4,9 @@
   pprinted. Only max-rows items are realized, so endless seqs are safe."
   (:require [clojure.pprint :as pp]
             [clojure.string :as str]
-            [skal.width :refer [display-width cut]])
+            [skal.width :refer [display-width cut]]
+            [skal.lscolors :as lscolors]
+            [skal.state :as st])
   (:import [java.time Instant ZoneId LocalDateTime]
            [java.time.format DateTimeFormatter]))
 
@@ -67,6 +69,39 @@
 
 (defn- style [color code s] (if color (str "\u001b[" code "m" s "\u001b[0m") s))
 
+(def ^:private file-types #{:file :dir :link :fifo :socket :block :char})
+
+(defn- name-code
+  "The SGR code GNU ls draws row's :name in, when row is a file as ls
+  and the ls -l parser give it (a :type and a mode string), else nil."
+  [tbl r]
+  (let [{:keys [name type mode]} r]
+    (when (and (string? name) (file-types type) (string? mode))
+      (lscolors/code tbl {:name name :type type
+                          :exec? (and (= type :file) (boolean (re-find #"x" mode)))}))))
+
+(defn- ls-table
+  "The LS_COLORS table of skal's environment, the one its programs get:
+  setenv! LS_COLORS recolours ls as it does GNU ls."
+  []
+  (lscolors/table (get @st/env "LS_COLORS")))
+
+(defn- name-styles
+  "For each row, the code its :name cell is drawn in (or nil): none
+  without color or a :name column."
+  [rows cols color]
+  (when (and color (some #{:name} cols))
+    (let [tbl (ls-table)]
+      (mapv #(name-code tbl %) rows))))
+
+(defn- style-padded
+  "A padded left-aligned cell with only its text in code, so the padding
+  stays plain and the line's width does not change."
+  [code s]
+  (if code
+    (let [t (str/trimr s)] (str "\u001b[" code "m" t "\u001b[0m" (subs s (count t))))
+    s))
+
 (def column-order
   "Columns that built-ins share come first, in this order; others follow
   in the order they first appear."
@@ -91,10 +126,12 @@
                                      (map #(display-width ((if index (into ["999"] (cells %)) (cells %)) i)) rows)))
                      (range (count heads)))
         widths (fit-widths widths (or width 120))
-        line (fn [cs] (str/trimr (str/join "  " (map-indexed (fn [i c] (pad c (widths i) (rights i))) cs))))]
-    {:header [(style color "1;32" (line heads))
+        name-i (.indexOf ^java.util.List (if index (into [:#] cols) cols) :name)
+        tbl (when (and color (<= 0 name-i)) (ls-table))
+        line (fn [cs code] (str/trimr (str/join "  " (map-indexed (fn [i c] (cond->> (pad c (widths i) (rights i)) (= i name-i) (style-padded code))) cs))))]
+    {:header [(style color "1;32" (line heads nil))
               (style color "2" (str/join "  " (map #(apply str (repeat % \─)) widths)))]
-     :row (fn [i r] (line (if index (into [(str i)] (cells r)) (cells r))))}))
+     :row (fn [i r] (line (if index (into [(str i)] (cells r)) (cells r)) (when tbl (name-code tbl r))))}))
 
 (defn item-line
   "One item of a streamed seq that is not a map: strings as they are, others
@@ -114,10 +151,12 @@
         heads (mapv #(if (keyword? %) (name %) (str %)) cols*)
         widths (mapv (fn [i] (reduce max (display-width (heads i)) (map #(display-width (% i)) cells))) (range (count cols*)))
         widths (fit-widths widths (or width 120))
-        line (fn [cs] (str/join "  " (map-indexed (fn [i c] (pad c (widths i) (rights i))) cs)))]
-    (concat [(style color "1;32" (str/trimr (line heads)))
+        name-i (.indexOf ^java.util.List cols* :name)
+        codes (or (name-styles rows cols color) (repeat nil))
+        line (fn [cs code] (str/join "  " (map-indexed (fn [i c] (cond->> (pad c (widths i) (rights i)) (= i name-i) (style-padded code))) cs)))]
+    (concat [(style color "1;32" (str/trimr (line heads nil)))
              (style color "2" (str/join "  " (map #(apply str (repeat % \─)) widths)))]
-            (map (comp str/trimr line) cells))))
+            (map (comp str/trimr line) cells codes))))
 
 (defn render
   "The text to show for value v. opts: :width (columns), :max-rows,
