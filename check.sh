@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # skal's checks: unit and property tests, scripted terminal sessions
-# (job control, Ctrl+C, Ctrl+Z), and that the native build's microbenchmarks
-# allocate nothing where none is allowed. QUICK=1 skips TLC.
+# (job control, Ctrl+C, Ctrl+Z), that the native build's microbenchmarks
+# allocate nothing where none is allowed, and that native/*_malm.zig is what
+# malm emits now and Z3 finds no counterexample in it. QUICK=1 skips TLC.
 # Timings are not gated here: a machine loaded by other work fails them
 # (T436). ./check.sh --perf runs them alone, by hand, on a quiet machine
 # (QUICK=1 for fewer rounds):
@@ -72,6 +73,31 @@ if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
   # measuring, bench/main.zig checks that native/width.zig and skal.width's
   # Clojure agree on 5000 random strings.
   zig build check-allocations
+  # build.zig's malm_modules: each checked-in module against a fresh malm
+  # emit-module of its source, then zig build malm-verify (Z3 finds no
+  # counterexample in any of them). malm is $MALM, else on PATH,
+  # else ../malm or ~/projects/malm.
+  echo '== Malm modules match their sources and verify (malm emit-module, zig build malm-verify)'
+  malm_cmd=${MALM:-$(command -v malm || true)}
+  [ -z "$malm_cmd" ] && [ -x ../malm/bin/malm ] && malm_cmd=$PWD/../malm/bin/malm
+  [ -z "$malm_cmd" ] && [ -x "$HOME/projects/malm/bin/malm" ] && malm_cmd=$HOME/projects/malm/bin/malm
+  if [ -n "$malm_cmd" ]; then
+    sed -n 's/^ *\.{ "\(native\/[^"]*\.malm\)", "\(native\/[^"]*\.zig\)" },$/\1 \2/p' build.zig |
+      while read -r src gen; do
+        fresh=$(mktemp)
+        "$malm_cmd" emit-module "$src" -o "$fresh"
+        if ! diff -u "$gen" "$fresh"; then
+          rm -f "$fresh"
+          echo "FAIL: $gen is stale; run zig build malm -Dmalm=$malm_cmd"
+          exit 1
+        fi
+        rm -f "$fresh"
+        echo "$gen matches $src"
+      done
+    zig build malm-verify -Dmalm="$malm_cmd"
+  else
+    echo 'SKIPPED: no malm (set MALM, or put projects/malm beside skal)'
+  fi
 else echo 'SKIPPED: needs guix and deps/snabb'; fi
 
 echo '== tests'
