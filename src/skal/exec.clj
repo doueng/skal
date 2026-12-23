@@ -588,7 +588,7 @@
   "The fd a foreground program finds kaj's native socket on (KAJ_NATIVE_FD=3)."
   3)
 
-(defn- native-fd
+(defn native-fd
   "The live socket kaj handed skal as KAJ_NATIVE_FD: its number when the
   variable names an fd >= 3 that is an open socket here, else nil (a stale
   number from an ancestor, or no kaj)."

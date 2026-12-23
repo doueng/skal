@@ -63,9 +63,29 @@
                  :col-x-px col-x}
          :spans (into header-spans body-spans)}))))
 
+(defn- realized-prefix
+  "The items of s already computed, at most n. Persisting must not compute
+  more: the next item may block (tail -f), never end, or have side effects."
+  [s n]
+  (loop [s s acc []]
+    (if (or (= n (count acc))
+            (and (instance? clojure.lang.IPending s) (not (realized? s))))
+      acc
+      (if-let [q (seq s)] (recur (rest q) (conj acc (first q))) acc))))
+
+(defn- readable-name
+  "Keyword or symbol x, or its text when EDN cannot read it back: one
+  (keyword \"First Name\") would make the whole file unreadable."
+  [x]
+  (if (or (re-matches #"[a-zA-Z][a-zA-Z0-9_-]*" (subs (str x) (if (keyword? x) 1 0)))
+          (= x (try (edn/read-string (pr-str x)) (catch Exception _ nil))))
+    x
+    (subs (str x) (if (keyword? x) 1 0))))
+
 (defn- sanitize-edn
   "Walks x into bounded, clojure.edn/read-string-safe data so snapshots
-  never hang on infinite seqs or fail to restore on Instant/regex/ratio/fn."
+  never hang on infinite seqs or fail to restore on Instant/regex/ratio/fn.
+  Of a lazy seq it keeps what is realized."
   ([x] (sanitize-edn x 0 (volatile! 0)))
   ([x depth nodes]
    (let [n (vswap! nodes inc)]
@@ -73,7 +93,8 @@
        (> n 50000) "...truncated..."
        (> depth 16) (str x)
        (nil? x) nil
-       (or (boolean? x) (keyword? x) (symbol? x) (char? x) (string? x)) x
+       (or (keyword? x) (symbol? x)) (readable-name x)
+       (or (boolean? x) (char? x) (string? x)) x
        (or (integer? x) (decimal? x)) x
        (float? x) (if (or (NaN? x) (infinite? x)) (str x) x)
        (ratio? x) (double x)
@@ -87,7 +108,7 @@
        (set? x)
        (into #{} (map #(sanitize-edn % (inc depth) nodes)) (take 2000 x))
        (or (vector? x) (seq? x) (sequential? x))
-       (mapv #(sanitize-edn % (inc depth) nodes) (take 10000 x))
+       (mapv #(sanitize-edn % (inc depth) nodes) (realized-prefix x 10000))
        :else (str x)))))
 
 (defn- fit-slot
@@ -129,21 +150,49 @@
                :preview (subs raw 0 (min (count raw) 4096))
                :count (if (counted? v1) (count v1) (when (sequential? sv1) (count sv1)))}))))
 
+(defn values-path
+  "The file kaj keeps this pane's values in, where varv's phone page reads
+  them; nil outside a kaj pane."
+  [env]
+  (when-let [pane (some->> (get env "KAJ_PANE") (re-matches #"\d+"))]
+    (str (or (not-empty (get env "XDG_STATE_HOME")) (str (get env "HOME") "/.local/state"))
+         "/kaj/values/" pane ".edn")))
+
+(defn- send-to-kaj!
+  "Hands edn-s to kaj, which writes the pane's file and names it in its
+  checkpoint. False without the native build or kaj's socket."
+  [edn-s]
+  (boolean
+   (when-let [put! (and (find-ns 'skal.native) (resolve 'skal.native/sgtg2-put-value!))]
+     (when-let [fd ((requiring-resolve 'skal.exec/native-fd))]
+       (put! edn-s fd)))))
+
+(defn- write-private!
+  "Replaces the file at path in one step, readable by its owner alone, as kaj
+  writes it: values may hold secrets."
+  [path edn-s]
+  (let [file (.getAbsoluteFile (java.io.File. ^String path))
+        dir (.getParentFile file)
+        mode #(java.nio.file.Files/setPosixFilePermissions
+               (.toPath ^java.io.File %1) (java.nio.file.attribute.PosixFilePermissions/fromString %2))]
+    (when-not (.isDirectory dir)
+      (.mkdirs dir)
+      (mode dir "rwx------"))
+    (let [tmp (java.io.File/createTempFile "values" ".tmp" dir)]
+      (try
+        (mode tmp "rw-------")
+        (spit tmp edn-s)
+        (.renameTo tmp file)
+        (finally (.delete tmp))))))
+
 (defn persist-values!
-  "Publish bounded structured values to kaj (via native_value_put) or write
-  atomically to `path` if provided."
-  ([snap]
-   (let [edn-s (encode-value-snapshot snap)]
-     (when-let [f (and (find-ns 'skal.native) (resolve 'skal.native/sgtg2-put-value!))]
-       (f edn-s))
-     edn-s))
-  ([snap path]
-   (let [edn-s (persist-values! snap)]
-     (when (and path (not (str/blank? path)))
-       (let [tmp (str path ".tmp")]
-         (spit tmp edn-s)
-         (.renameTo (java.io.File. tmp) (java.io.File. path))))
-     edn-s)))
+  "Publishes snapshot {:v1 :v2 :v3} as bounded EDN: through kaj when it
+  takes it, else straight to the file at path. Returns the EDN."
+  [snap path]
+  (let [edn-s (encode-value-snapshot snap)]
+    (when-not (send-to-kaj! edn-s)
+      (write-private! path edn-s))
+    edn-s))
 
 (defn restore-values!
   "Rehydrate *1, *2, *3 from a kaj checkpoint EDN file (skal --restore-values)."

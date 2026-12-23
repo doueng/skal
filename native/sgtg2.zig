@@ -157,12 +157,14 @@ pub const Client = struct {
         return self.active;
     }
 
-    /// Publish a structured *1..*3 EDN value snapshot to kaj (capped at 4 MiB).
-    pub fn putValueSnapshot(self: *Client, edn_bytes: []const u8) bool {
-        if (!self.active or !self.via_kaj or self.ctrl_fd < 0) return false;
+    /// Publish a structured *1..*3 EDN value snapshot (capped at 4 MiB) to
+    /// kaj on ctrl_fd (the shared KAJ_NATIVE_FD). Never probes or binds: a
+    /// bound surface with no frames would blank a pane that draws as VT.
+    pub fn putValueSnapshot(self: *Client, ctrl_fd: i32, edn_bytes: []const u8) bool {
+        if (ctrl_fd < 0) return false;
         if (edn_bytes.len == 0 or edn_bytes.len > MAX_VALUE_BYTES) return false;
         proto.sendMsgWithFds(
-            self.ctrl_fd,
+            ctrl_fd,
             .{ .opcode = @intFromEnum(proto.KajOp.native_value_put), .req_id = self.req_seq },
             edn_bytes,
             &.{},
@@ -323,6 +325,27 @@ test "handOff detaches skal's surface over KAJ_NATIVE_FD and takeBack rebinds th
     try expectOp(sv[0], .native_bind, 3);
     // The slab survived the hand-off: skal can still publish frames.
     try std.testing.expect(c.publishSpansAndTables(0, 0, 0, &.{}, &.{}));
+}
+
+test "putValueSnapshot reaches kaj from a shell that never bound a surface" {
+    var sv: [2]i32 = .{ -1, -1 };
+    try std.testing.expectEqual(@as(usize, 0), linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM | linux.SOCK.CLOEXEC, 0, &sv));
+    defer _ = linux.close(sv[0]);
+    defer _ = linux.close(sv[1]);
+
+    var c: Client = .{};
+    const edn = "{:version 1 :v1 42}";
+    try std.testing.expect(c.putValueSnapshot(sv[1], edn));
+    try std.testing.expect(!c.probed and !c.active);
+
+    // The first message is the value: no native_bind came before it.
+    var fds: [proto.MAX_CTRL_FDS]i32 = @splat(-1);
+    var buf: [64]u8 = undefined;
+    const res = try proto.recvMsgWithFds(sv[0], &buf, &fds);
+    try std.testing.expectEqual(@intFromEnum(proto.KajOp.native_value_put), res.hdr.opcode);
+    try std.testing.expectEqualStrings(edn, buf[0..res.payload_len]);
+
+    try std.testing.expect(!c.putValueSnapshot(-1, edn));
 }
 
 test "takeBack without a hand-off detaches what the child left bound" {

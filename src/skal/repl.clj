@@ -31,12 +31,15 @@
 (def ^:private highlight-schema-hint (lazy skal.highlight/schema-hint))
 (def ^:private preview-lines (lazy skal.preview/preview-lines))
 (def ^:private explore-val (lazy skal.explore/explore))
+(def ^:private values-path (lazy skal.sgtg2/values-path))
+(def ^:private write-values! (lazy skal.sgtg2/persist-values!))
 
 (defn preload!
   "Loads everything the first line needs, off the main thread."
   []
   (reset! preloaded (future (try (require 'skal.run 'skal.complete 'skal.table 'skal.edit 'skal.vi
-                                          'skal.history 'skal.highlight 'skal.preview 'skal.guixenv 'skal.facts)
+                                          'skal.history 'skal.highlight 'skal.preview 'skal.guixenv 'skal.facts
+                                          'skal.sgtg2)
                                  ;; Before the first line runs: the Guix session's
                                  ;; variables when started from a stripped env.
                                  ((resolve 'skal.guixenv/load!) st/env)
@@ -102,6 +105,30 @@
       (reset! st/current-pgids #{})
       (take-tty!)
       r)))
+
+(defonce ^:private persisted (atom {:slots [nil nil nil] :write nil}))
+
+(defn- persist-values!
+  "In a kaj pane, saves *1..*3 when they changed, on another thread so the
+  prompt never waits for a large table. Values just restored count as
+  changed: the pane has a new id, so a new file. Failing to save is silent;
+  the shell works without it."
+  []
+  (when (get @st/env "KAJ_PANE")
+    (let [slots (mapv #(some-> (ns-resolve (the-ns 'user) %) deref) '[*1 *2 *3])]
+      (when-not (every? true? (map identical? slots (:slots @persisted)))
+        (reset! persisted
+                {:slots slots
+                 :write (future
+                          (try (when-let [path (values-path @st/env)]
+                                 (write-values! (zipmap [:v1 :v2 :v3] slots) path))
+                               (catch Throwable _ nil)))})))))
+
+(defn- finish-persisting!
+  "Waits for the last save. The next line may give kaj's socket to a program
+  (skal.exec), whose messages must not mix with ours, or end the shell."
+  []
+  (some-> (:write @persisted) deref))
 
 ;; ------------------------------------------------------------ the editor's context
 
@@ -220,6 +247,7 @@
     (loop []
       (doseq [l (when (some-> @preloaded realized?) (reap-jobs!))] (binding [*out* *err*] (println l)))
       (when-let [s (and @ran? (resume-report true))] (term/emit! s))
+      (persist-values!)
       ;; The editor's first frame moves back over the instant prompt and
       ;; draws over it: one write, never an erased prompt between two.
       (let [early (prompt/take-early! (term/width))
@@ -231,6 +259,7 @@
         ;; A Ctrl+C meant for a line that ended may have left the flag set;
         ;; it would end the next wait with InterruptedException and the shell.
         (Thread/interrupted)
+        (finish-persisting!)
         (if (nil? line)
           (if (may-exit?)
             ;; The editor's last frame gave the command its cursor.

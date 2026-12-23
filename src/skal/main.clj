@@ -22,16 +22,19 @@
 
 (defn config-file [] (str (st/xdg-dir "XDG_CONFIG_HOME" ".config" false) "/init.clj"))
 
+(defn- complain!
+  "Prints msg below the instant prompt, which then stays: the editor draws a
+  fresh one under the message."
+  [msg]
+  (when-let [early (and (find-ns 'skal.prompt) (pv 'early))]
+    (when (some? @early) (reset! early nil) (println)))
+  (binding [*out* *err*] (println msg)))
+
 (defn- load-config! []
   (let [f (config-file)]
     (when (.exists (java.io.File. ^String f))
       (try (binding [*ns* (the-ns 'user)] (load-file f))
-           (catch Throwable e
-             ;; Below the instant prompt, which then stays: the editor draws
-             ;; a fresh one under the message.
-             (when-let [early (and (find-ns 'skal.prompt) (pv 'early))]
-               (when (some? @early) (reset! early nil) (println)))
-             (binding [*out* *err*] (println (str "skal: error in " f ": " (ex-message e)))))))))
+           (catch Throwable e (complain! (str "skal: error in " f ": " (ex-message e))))))))
 
 (defn- run-lines
   "Runs lines without a terminal; prints values as plain tables."
@@ -75,7 +78,15 @@
   []
   (when-let [f (and (find-ns 'skal.exec) (resolve 'skal.exec/hangup-all!))] (f)))
 
-(defn- interactive! []
+(defn- restore-values!
+  "A file that cannot be read costs the old values, never the shell."
+  [path]
+  (try ((requiring-resolve 'skal.sgtg2/restore-values!) path)
+       (catch Throwable e (complain! (str "skal: values not restored from " path ": " (ex-message e))))))
+
+(defn- interactive!
+  "Runs the shell on the terminal, with *1..*3 from the file values when given."
+  [values]
   ;; The keymap loads on a thread of its own, from its cache when current;
   ;; only that thread loads skal.keys and skal.keymap, and the editor
   ;; waits for it.
@@ -89,6 +100,7 @@
         _ (when (get @st/env "OSC7577_TOKEN")
             (when-let [s ((requiring-resolve 'skal.resume/report) true)] (print s) (flush)))
         _ (setup-user-ns!)
+        _ (when values (restore-values! values))
         _ (require 'skal.repl)]
     (reset! st/tty 0)
     ;; Ignore SIGTSTP, SIGTTOU, SIGTTIN and SIGQUIT; lead our own process group
@@ -112,14 +124,12 @@
   (when (seq args) (setup-user-ns!))
   (let [code (case (first args)
                ("-v" "--version") (do (println "skal" version) 0)
-               "--restore-values" (do (setup-user-ns!)
-                                      ((requiring-resolve 'skal.sgtg2/restore-values!) (second args))
-                                      (if (= 1 (libc "isatty" [:int] :int 0))
-                                        (interactive!)
-                                        0))
+               "--restore-values" (if (= 1 (libc "isatty" [:int] :int 0))
+                                    (interactive! (second args))
+                                    0)
                "-c" (do (load-config!) (run-lines (clojure.string/split-lines (or (second args) ""))))
                nil (if (= 1 (libc "isatty" [:int] :int 0))
-                     (interactive!)
+                     (interactive! nil)
                      (do (setup-user-ns!) (run-lines (line-seq (java.io.BufferedReader. *in*)))))
                (run-lines (clojure.string/split-lines (slurp (first args)))))]
     (shutdown-agents)

@@ -15,6 +15,9 @@ cd "$(dirname "$(readlink -f "$0")")"
 # to rebuild, and nothing of the shell's.
 export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zig}
 VARV_CACHE="${VARV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/varv}"
+# Run from a kaj pane, the shells under test are not that pane's: they would
+# replace the values it saved.
+unset KAJ_PANE KAJ_NATIVE_FD
 # Sessions and benchmarks write history here, not into yours.
 export XDG_DATA_HOME=$(mktemp -d)
 export XDG_CACHE_HOME=$XDG_DATA_HOME/cache
@@ -359,6 +362,11 @@ echo 'Clojure jobs ok'
 echo '== hangup and SIGTERM'
 # Closing the pane or SIGTERM ends the shell and every job it started.
 snabb test/hangup_session.clj
+
+echo '== *1..*3 across a restart'
+# Generated lines in a kaj pane: after each, the pane's saved values are the
+# last three; a new skal --restore-values has them.
+snabb test/values_session.clj
 
 echo '== a day in the life'
 bash test/day_in_the_life.sh

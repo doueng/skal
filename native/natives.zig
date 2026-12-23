@@ -164,11 +164,12 @@ fn sgtg2ActiveF(args: []Value) E!Value {
     return if (sgtg2.global.isActive()) .true else .false;
 }
 
-/// (skal.native/sgtg2-put-value! edn-str): publish bounded *1..*3 EDN snapshot to kaj.
+/// (skal.native/sgtg2-put-value! edn-str fd): publish bounded *1..*3 EDN snapshot to kaj on fd.
 fn sgtg2PutValueF(args: []Value) E!Value {
-    if (args.len != 1) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-put-value!", .{args.len});
-    if (!args[0].is(.string)) return api.err.throwf(.IllegalArgumentException, "sgtg2-put-value! takes an EDN string", .{});
-    return if (sgtg2.global.putValueSnapshot(api.str.bytesOf(args[0]))) .true else .false;
+    if (args.len != 2) return api.err.throwf(.ArityException, "Wrong number of args ({d}) passed to: skal.native/sgtg2-put-value!", .{args.len});
+    if (!args[0].is(.string) or !args[1].isFix()) return api.err.throwf(.IllegalArgumentException, "sgtg2-put-value! takes an EDN string and an fd", .{});
+    const fd = args[1].fix();
+    return if (sgtg2.global.putValueSnapshot(if (fd >= 0 and fd <= std.math.maxInt(i32)) @intCast(fd) else -1, api.str.bytesOf(args[0]))) .true else .false;
 }
 
 /// (skal.native/sgtg2-hand-off!): detach skal's own SGTG v2 surface, if
