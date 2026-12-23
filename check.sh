@@ -208,12 +208,12 @@ if [ -n "${ZIG_BIN:-}" ] && [ -e deps/snabb/zig.scm ]; then
     mkdir -p "$malm_cas"
     while read -r src gen; do
       closure=$(malm_closure_hash "$src")
-      emit_key=$(printf 'v1-emit\n%s\n%s\n%s\n\n' "$closure" "$([ -f "$gen" ] && sha256sum < "$gen" || echo missing)" "$malm_fp" | sha256sum | cut -d' ' -f1)
+      emit_key=$(printf 'v1-emit\n%s\n%s\n%s\n--rt malm_rt\n' "$closure" "$([ -f "$gen" ] && sha256sum < "$gen" || echo missing)" "$malm_fp" | sha256sum | cut -d' ' -f1)
       if [ "$FRESH" != 1 ] && [ -f "$malm_cas/emit-$emit_key.ok" ]; then
         echo "$gen matches $src (cached)"
       else
         fresh=$(mktemp)
-        "$malm_cmd" emit-module "$src" -o "$fresh"
+        "$malm_cmd" emit-module "$src" -o "$fresh" --rt malm_rt
         if ! diff -u "$gen" "$fresh"; then
           rm -f "$fresh"
           echo "FAIL: $gen is stale; run zig build malm -Dmalm=$malm_cmd"

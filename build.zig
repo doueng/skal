@@ -53,6 +53,7 @@ pub fn build(b: *std.Build) void {
             .{ .name = "snabb", .module = snabb },
             .{ .name = "sys", .module = sys },
             .{ .name = "sgtg2", .module = sgtg2 },
+            .{ .name = "malm_rt", .module = virke.module("malm_rt") },
             .{ .name = "embedded", .module = skal_src_mod },
         },
     });
@@ -87,6 +88,7 @@ pub fn build(b: *std.Build) void {
             // snabb's own sys: one module, whatever mode snabb's virke has.
             .{ .name = "sys", .module = snabb_rel.import_table.get("sys").? },
             .{ .name = "sgtg2", .module = virke_sgtg2.module("sgtg2") },
+            .{ .name = "malm_rt", .module = virke.module("malm_rt") },
             .{ .name = "embedded", .module = bench_skal_src },
         },
     });
@@ -120,7 +122,10 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("native/width.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "embedded", .module = skal_src_mod }},
+        .imports = &.{
+            .{ .name = "embedded", .module = skal_src_mod },
+            .{ .name = "malm_rt", .module = virke.module("malm_rt") },
+        },
     }) });
     test_step.dependOn(&b.addRunArtifact(width_tests).step);
 
@@ -128,7 +133,7 @@ pub fn build(b: *std.Build) void {
     const malm_step = b.step("malm", "Regenerate Zig modules from Malm sources");
     const malm_verify_step = b.step("malm-verify", "Verify Malm sources with Z3");
     for (malm_modules) |m| {
-        const gen = b.addSystemCommand(&.{ malm_bin, "emit-module", m[0], "-o", m[1] });
+        const gen = b.addSystemCommand(&.{ malm_bin, "emit-module", m[0], "-o", m[1], "--rt", "malm_rt" });
         gen.setCwd(b.path("."));
         gen.has_side_effects = true;
         malm_step.dependOn(&gen.step);
