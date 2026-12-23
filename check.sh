@@ -14,24 +14,143 @@ cd "$(dirname "$(readlink -f "$0")")"
 # Zig keeps its own cache (musl, compiler_rt, snabb's C libraries): minutes
 # to rebuild, and nothing of the shell's.
 export ZIG_GLOBAL_CACHE_DIR=${ZIG_GLOBAL_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/zig}
+VARV_CACHE="${VARV_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/varv}"
 # Sessions and benchmarks write history here, not into yours.
 export XDG_DATA_HOME=$(mktemp -d)
 export XDG_CACHE_HOME=$XDG_DATA_HOME/cache
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
 
+FAST_MODE=0
+PERF_MODE=0
+FRESH="${FRESH:-0}"
+for arg in "$@"; do
+  case "$arg" in
+    --fast) FAST_MODE=1 ;;
+    --perf) PERF_MODE=1 ;;
+    --fresh) FRESH=1 ;;
+    *) echo 'usage: ./check.sh [--fast] [--perf] [--fresh]'; exit 2 ;;
+  esac
+done
+
 # deps/{snabb,virke} link sibling checkouts (also from .jj-workspaces/*); Zig 0.17.1 from snabb's zig.scm.
 for dep in snabb virke; do
   if [ ! -e "deps/$dep" ]; then
-    for d in "../$dep" "../../../$dep"; do
+    for d in "../$dep" "../../../$dep" "$HOME/projects/$dep"; do
       if [ -d "$d" ]; then mkdir -p deps && ln -sfn "$(cd "$d" && pwd)" "deps/$dep"; break; fi
     done
   fi
 done
-zig() { guix shell -e "(load \"$PWD/deps/snabb/zig.scm\")" -- zig "$@"; }
+
+resolve_zig() {
+  if [ -n "${ZIG:-}" ]; then
+    ZIG_BIN="$ZIG"
+    return
+  fi
+  local zig_scm="${1:-}"
+  if [ -n "$zig_scm" ] && [ -e "$zig_scm" ] && command -v guix >/dev/null; then
+    local scm_real hash cache_file cached
+    scm_real=$(realpath "$zig_scm")
+    hash=$(sha256sum "$scm_real" | cut -d' ' -f1)
+    cache_file="$VARV_CACHE/tools/zig-$hash"
+    if [ "$FRESH" != 1 ] && [ -f "$cache_file" ]; then
+      cached=$(cat "$cache_file")
+      if [ -x "$cached" ]; then
+        ZIG_BIN="$cached"
+        return
+      fi
+    fi
+    cached=$(guix shell -e "(load \"$scm_real\")" -- sh -c 'command -v zig')
+    if [ -x "$cached" ]; then
+      mkdir -p "$(dirname "$cache_file")"
+      local tmp="$cache_file.tmp.$$"
+      printf '%s\n' "$cached" > "$tmp" && mv -f "$tmp" "$cache_file"
+      ZIG_BIN="$cached"
+      return
+    fi
+  fi
+  ZIG_BIN=$(command -v zig || true)
+}
+resolve_zig "$PWD/deps/snabb/zig.scm"
+zig() { "$ZIG_BIN" "$@"; }
+
+resolve_z3() {
+  if [ -n "${MALM_Z3:-}" ] && [ -x "$MALM_Z3" ]; then return; fi
+  local found
+  found=$(command -v z3 || true)
+  if [ -n "$found" ] && [ -x "$found" ]; then
+    MALM_Z3=$(realpath "$found")
+    export MALM_Z3
+    return
+  fi
+  local cache_file="$VARV_CACHE/tools/z3-path"
+  if [ "$FRESH" != 1 ] && [ -f "$cache_file" ]; then
+    found=$(cat "$cache_file")
+    if [ -x "$found" ]; then
+      MALM_Z3="$found"
+      export MALM_Z3
+      return
+    fi
+  fi
+  if command -v guix >/dev/null; then
+    found=$(guix shell z3 -- sh -c 'command -v z3' 2>/dev/null || true)
+    if [ -n "$found" ] && [ -x "$found" ]; then
+      MALM_Z3=$(realpath "$found")
+      export MALM_Z3
+      mkdir -p "$(dirname "$cache_file")"
+      local tmp="$cache_file.tmp.$$"
+      printf '%s\n' "$MALM_Z3" > "$tmp" && mv -f "$tmp" "$cache_file"
+    fi
+  fi
+}
+
+malm_closure_hash() {
+  local root="$1"
+  local -A seen=()
+  local queue=("$(realpath "$root")")
+  local files=()
+  while [ "${#queue[@]}" -gt 0 ]; do
+    local cur="${queue[0]}"
+    queue=("${queue[@]:1}")
+    [ -n "${seen[$cur]:-}" ] && continue
+    seen[$cur]=1
+    files+=("$cur")
+    local dir dep cand
+    dir=$(dirname "$cur")
+    while IFS= read -r dep; do
+      [ -z "$dep" ] && continue
+      cand="$dir/$dep"
+      if [ -f "$cand" ]; then
+        queue+=("$(realpath "$cand")")
+      elif [ -f "native/$dep" ]; then
+        queue+=("$(realpath "native/$dep")")
+      fi
+    done < <(sed -n 's/^[[:space:]]*(use[[:space:]]*"\([^"]*\.malm\)".*/\1/p' "$cur")
+  done
+  printf '%s\n' "${files[@]}" | LC_ALL=C sort | while IFS= read -r f; do
+    printf '%s ' "$(basename "$f")"
+    sha256sum < "$f"
+  done | sha256sum | cut -d' ' -f1
+}
+
+malm_compiler_fp() {
+  local bin_real malm_src
+  bin_real=$(realpath "$1")
+  malm_src="$(dirname "$bin_real")/../src/malm"
+  {
+    printf '%s\n' "$bin_real"
+    command -v snabb >/dev/null && realpath "$(command -v snabb)"
+    if [ -d "$malm_src" ]; then
+      find "$malm_src" -type f -name '*.clj' | LC_ALL=C sort | while IFS= read -r f; do
+        printf '%s ' "$(basename "$f")"
+        sha256sum < "$f"
+      done
+    fi
+  } | sha256sum | cut -d' ' -f1
+}
 
 # The timed gates, run only by ./check.sh --perf.
 perf_gates() {
-  if ! command -v guix >/dev/null || [ ! -e deps/snabb/zig.scm ]; then echo 'SKIPPED: needs guix and deps/snabb'; return; fi
+  if [ -z "${ZIG_BIN:-}" ] || [ ! -e deps/snabb/zig.scm ]; then echo 'SKIPPED: needs zig and deps/snabb'; return; fi
   echo '== microbenchmarks on snabb (bench/main.zig): no regression'
   # Instructions and allocations per op against bench/baseline.json (zig build
   # bench -- --save-baseline after a change meant to move them). Before
@@ -52,8 +171,7 @@ perf_gates() {
   snabb bench/bench.clj ${QUICK:+--quick}
   echo 'perf gates pass'
 }
-if [ "${1:-}" = --perf ]; then perf_gates; exit; fi
-if [ -n "${1:-}" ]; then echo 'usage: ./check.sh [--perf]'; exit 2; fi
+if [ "$PERF_MODE" = 1 ]; then perf_gates; exit; fi
 
 echo '== snabb only (snabb-only: no Python, no bb)'
 # snabb-only comes from ~/guix (desktop/bin); elsewhere this step is skipped.
@@ -66,24 +184,34 @@ for f in src/skal/*.clj; do
 done
 
 echo '== native build reaches into no other project (virke-guard)'
-if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
+if [ -n "${ZIG_BIN:-}" ] && [ -e deps/snabb/zig.scm ]; then
   zig build test
-  echo '== microbenchmarks on snabb (bench/main.zig): no allocation where none is allowed'
-  # Counts, not times; the regression gate is ./check.sh --perf's. Before
-  # measuring, bench/main.zig checks that native/width.zig and skal.width's
-  # Clojure agree on 5000 random strings.
-  zig build check-allocations
+  if [ "$FAST_MODE" != 1 ]; then
+    echo '== microbenchmarks on snabb (bench/main.zig): no allocation where none is allowed'
+    # Counts, not times; the regression gate is ./check.sh --perf's. Before
+    # measuring, bench/main.zig checks that native/width.zig and skal.width's
+    # Clojure agree on 5000 random strings.
+    zig build check-allocations
+  fi
   # build.zig's malm_modules: each checked-in module against a fresh malm
-  # emit-module of its source, then zig build malm-verify (Z3 finds no
-  # counterexample in any of them). malm is $MALM, else on PATH,
-  # else ../malm or ~/projects/malm.
-  echo '== Malm modules match their sources and verify (malm emit-module, zig build malm-verify)'
+  # emit-module of its source, then cached per-module Z3 verification
+  # (malm verify --manifest). malm is $MALM, else on PATH, else ../malm or ~/projects/malm.
+  echo '== Malm modules match their sources and verify (malm emit-module, cached malm verify)'
   malm_cmd=${MALM:-$(command -v malm || true)}
   [ -z "$malm_cmd" ] && [ -x ../malm/bin/malm ] && malm_cmd=$PWD/../malm/bin/malm
+  [ -z "$malm_cmd" ] && [ -x ../../../malm/bin/malm ] && malm_cmd=$PWD/../../../malm/bin/malm
   [ -z "$malm_cmd" ] && [ -x "$HOME/projects/malm/bin/malm" ] && malm_cmd=$HOME/projects/malm/bin/malm
   if [ -n "$malm_cmd" ]; then
-    sed -n 's/^ *\.{ "\(native\/[^"]*\.malm\)", "\(native\/[^"]*\.zig\)" },$/\1 \2/p' build.zig |
-      while read -r src gen; do
+    resolve_z3
+    malm_fp=$(malm_compiler_fp "$malm_cmd")
+    malm_cas="$VARV_CACHE/cas/malm"
+    mkdir -p "$malm_cas"
+    while read -r src gen; do
+      closure=$(malm_closure_hash "$src")
+      emit_key=$(printf 'v1-emit\n%s\n%s\n%s\n\n' "$closure" "$([ -f "$gen" ] && sha256sum < "$gen" || echo missing)" "$malm_fp" | sha256sum | cut -d' ' -f1)
+      if [ "$FRESH" != 1 ] && [ -f "$malm_cas/emit-$emit_key.ok" ]; then
+        echo "$gen matches $src (cached)"
+      else
         fresh=$(mktemp)
         "$malm_cmd" emit-module "$src" -o "$fresh"
         if ! diff -u "$gen" "$fresh"; then
@@ -93,12 +221,26 @@ if command -v guix >/dev/null && [ -e deps/snabb/zig.scm ]; then
         fi
         rm -f "$fresh"
         echo "$gen matches $src"
-      done
-    zig build malm-verify -Dmalm="$malm_cmd"
+        touch "$malm_cas/emit-$emit_key.ok"
+      fi
+
+      ver_key=$(printf 'v1-verify\n%s\n%s\n%s\n%s\n--manifest\n' "$closure" "$malm_fp" "${MALM_Z3:-z3}" "${MALM_Z3_RLIMIT:-}" | sha256sum | cut -d' ' -f1)
+      if [ "$FRESH" != 1 ] && [ -f "$malm_cas/verify-$ver_key.ok" ]; then
+        echo "  ok   verify $src (cached)"
+      else
+        "$malm_cmd" verify "$src" --manifest
+        touch "$malm_cas/verify-$ver_key.ok"
+      fi
+    done < <(sed -n 's/^ *\.{ "\(native\/[^"]*\.malm\)", "\(native\/[^"]*\.zig\)" },$/\1 \2/p' build.zig)
   else
     echo 'SKIPPED: no malm (set MALM, or put projects/malm beside skal)'
   fi
-else echo 'SKIPPED: needs guix and deps/snabb'; fi
+else echo 'SKIPPED: needs zig and deps/snabb'; fi
+
+if [ "$FAST_MODE" = 1 ]; then
+  echo 'skal fast checks pass'
+  exit 0
+fi
 
 echo '== tests'
 snabb -cp src:test -m skal.test-runner
@@ -251,4 +393,9 @@ echo '== Kaj pane: job control, and the autosuggestion stays on the input line'
 # test/kaj/golden. Exit 2 means no kajdrive was found: skipped.
 status=0; snabb test/kaj_session.clj || status=$?
 if [ $status = 2 ]; then echo 'skip: no kajdrive (KAJDRIVE or :kajdrive in local.edn)'; elif [ $status != 0 ]; then exit $status; fi
+
+if command -v guix >/dev/null; then
+  echo '== Guix recipe build (guix build -f guix.scm)'
+  guix build -f guix.scm
+fi
 
